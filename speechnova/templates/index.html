@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SpeechNova</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <div>
+      <h1>SpeechNova</h1>
+      <p>Noise-robust English transcription and pronunciation tutor</p>
+    </div>
+  </div>
+  <p class="model" id="model-name"></p>
+</header>
+
+<main>
+  <div class="toolbar">
+    <nav class="tabs" role="tablist">
+      <button role="tab" class="tab active" data-tab="record" aria-selected="true">Record mode</button>
+      <button role="tab" class="tab" data-tab="learn" aria-selected="false">Learning mode</button>
+    </nav>
+    <label class="lang">Translate into <select id="lang"></select></label>
+  </div>
+
+  <!-- Record mode -->
+  <section class="panel" id="tab-record">
+    <div class="card">
+      <h2>1 · Glossary <small class="muted">(optional)</small></h2>
+      <p class="muted">Names, places or terms you expect to hear, one per line. Where the speech model
+        predicts one of them, SpeechNova writes it into the transcript for you to check.</p>
+      <textarea id="glossary" rows="4" placeholder="Neeladri Road&#10;Aniruddha&#10;Priyanka"></textarea>
+      <p class="muted hint"><span id="term-count">0</span> / {{ max_terms }} words</p>
+
+      <h2>2 · Audio</h2>
+      <div class="row start">
+        <button id="rec-mic">● Record</button>
+        <span class="muted">or</span>
+        <input type="file" id="rec-file">
+        <span id="rec-clock" class="muted clock"></span>
+      </div>
+      <p class="status" id="rec-status" role="status"></p>
+    </div>
+
+    <div id="rec-result" hidden>
+      <div class="card">
+        <div class="row">
+          <h2>Recording</h2>
+          <span class="muted" id="rec-timing"></span>
+        </div>
+        <audio id="rec-player" controls></audio>
+        <div id="terms" class="chips"></div>
+      </div>
+
+      <div class="card">
+        <h2>Review <span class="badge" id="review-count"></span></h2>
+        <p class="muted">Glossary words placed by the model's prediction, and words the model was unsure of.
+          Press ▶ to replay that moment, then keep or change the wording.</p>
+        <ol id="review" class="review"></ol>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <h2>Transcript</h2>
+          <span>
+            <a class="button secondary" id="rec-txt" href="#">Download .txt</a>
+            <a class="button secondary" id="rec-srt" href="#">Download .srt</a>
+          </span>
+        </div>
+        <p class="muted legend">
+          <span class="w flagged">dotted</span> unsure word ·
+          <span class="g integrated">green</span> glossary word written in ·
+          <span class="g pending">amber</span> glossary word to review ·
+          <span class="w replaced">blue</span> your change. Click any word to replay it.
+        </p>
+        <table class="segments">
+          <thead><tr><th></th><th>English</th><th id="rec-lang-head">Translation</th></tr></thead>
+          <tbody id="rec-segments"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Learning mode -->
+  <section class="panel" id="tab-learn" hidden>
+    <div class="card">
+      <h2>Practise speaking English</h2>
+      <label class="field inline"><span>Level</span><select id="level"></select></label>
+      <div class="chips" id="sentences"></div>
+      <label class="field">
+        <span>Sentence to practise <small>(pick one above or type your own)</small></span>
+        <input type="text" id="target" maxlength="300">
+      </label>
+      <p class="meaning" id="meaning"></p>
+      <div class="row start">
+        <button class="secondary" id="listen">🔊 Listen</button>
+        <button id="learn-mic">🎙 Read it aloud</button>
+      </div>
+      <p class="status" id="learn-status" role="status"></p>
+    </div>
+    <div class="card" id="learn-result" hidden>
+      <div class="score-row">
+        <div class="score" id="score"><span id="score-value">0</span><small>/100</small></div>
+        <div>
+          <p class="feedback" id="feedback"></p>
+          <p class="muted">Heard: “<span id="heard"></span>”</p>
+        </div>
+      </div>
+      <div class="words" id="learn-words"></div>
+      <p class="muted legend">
+        <span class="tag correct">correct</span>
+        <span class="tag unclear">unclear</span>
+        <span class="tag close">close</span>
+        <span class="tag wrong">wrong</span>
+        <span class="tag missed">missed</span>
+        · Click a word to replay how you said it; 🔊 plays how it should sound.
+      </p>
+      <audio id="learn-player" controls></audio>
+    </div>
+  </section>
+
+  <audio id="tts" hidden></audio>
+  <p class="muted footnote">English speech only. Audio is processed on this server and not stored.
+    Speech recognition, translation and the tutor's voice run on local models.</p>
+</main>
+
+<script src="{{ url_for('static', filename='recorder.js') }}"></script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
