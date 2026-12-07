@@ -82,6 +82,9 @@ docker build -f speechnova/Dockerfile -t speechnova .
 docker run -p 7860:7860 speechnova
 ```
 
+Hugging Face Space: upload `speechnova/space/Dockerfile` and `speechnova/space/README.md` to the
+root of a Space (replacing its README). They build a pinned commit of this repository.
+
 Settings (environment variables, see `speechnova/config.py`): `SPEECHNOVA_ASR_MODEL`,
 `SPEECHNOVA_LANGUAGES` (e.g. `hi,fr`), `SPEECHNOVA_DEFAULT_LANGUAGE`,
 `SPEECHNOVA_GLOSSARY_INTEGRATE` (0.6), `SPEECHNOVA_GLOSSARY_SUGGEST` (0.4),
