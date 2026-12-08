@@ -18,7 +18,7 @@ try:  # On ZeroGPU, `spaces` must be imported before torch.
 except ImportError:  # running somewhere else
     spaces = None
 
-COMMIT = os.environ.get("CLEARSCRIBE_COMMIT", "PINNED_COMMIT")
+COMMIT = os.environ.get("CLEARSCRIBE_COMMIT", "74a91ab09a4619b9fea790048be48d656ad5bda1")
 CODE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clearscribe-src")
 
 
