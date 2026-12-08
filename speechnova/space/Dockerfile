@@ -1,4 +1,4 @@
-# SpeechNova on Hugging Face Spaces (Docker SDK).
+# ClearScribe on Hugging Face Spaces (Docker SDK).
 # Upload this file as "Dockerfile" at the root of the Space, together with README.md from this folder.
 # It builds a pinned commit of https://github.com/chemyukti/clearscribe (speechnova/).
 FROM python:3.11-slim

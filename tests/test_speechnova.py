@@ -164,7 +164,7 @@ def test_practice_speak_and_clip(client):
 
 
 def test_pages(client):
-    assert b"SpeechNova" in client.get("/").data
+    assert b"ClearScribe" in client.get("/").data
     cfg = client.get("/api/config").get_json()
     assert cfg["asr_model"] == "kumargulshan/wav2vec2-base-ls960-noise-robust"
     assert cfg["max_terms"] == 20 and cfg["practice"]

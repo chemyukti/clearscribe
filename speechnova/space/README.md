@@ -1,5 +1,5 @@
 ---
-title: SpeechNova
+title: ClearScribe
 emoji: 🎧
 colorFrom: indigo
 colorTo: blue
@@ -16,7 +16,7 @@ models:
   - Helsinki-NLP/opus-mt-en-es
 ---
 
-# SpeechNova (Record + Learning modes)
+# ClearScribe (Record + Learning modes)
 
 Built on the noise-robust English model
 [`kumargulshan/wav2vec2-base-ls960-noise-robust`](https://huggingface.co/kumargulshan/wav2vec2-base-ls960-noise-robust).

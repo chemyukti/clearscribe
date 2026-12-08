@@ -1,4 +1,4 @@
-# SpeechNova container (Hugging Face Spaces, Docker SDK). Build from the repository root:
+# ClearScribe container (Hugging Face Spaces, Docker SDK). Build from the repository root:
 #   docker build -f speechnova/Dockerfile -t speechnova .
 FROM python:3.11-slim
 

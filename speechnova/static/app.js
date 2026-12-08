@@ -474,4 +474,4 @@ function showAssessment(result, audioUrl) {
 
 // ---------- start ----------
 fetch("/api/config").then((r) => r.json()).then((cfg) => { CONFIG = cfg; applyConfig(); })
-  .catch(() => setStatus($("#rec-status"), "Could not reach the SpeechNova server.", true));
+  .catch(() => setStatus($("#rec-status"), "Could not reach the ClearScribe server.", true));

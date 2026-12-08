@@ -1,4 +1,4 @@
-"""SpeechNova settings. Every model ID can be overridden with an environment variable."""
+"""ClearScribe settings. Every model ID can be overridden with an environment variable."""
 
 import os
 from dataclasses import dataclass
