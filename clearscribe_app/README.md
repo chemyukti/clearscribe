@@ -16,7 +16,7 @@ models:
   - Helsinki-NLP/opus-mt-en-es
 ---
 
-# ClearScribe (Record + Learning modes)
+# ClearScribe: Record and Learning app
 
 Built on the noise-robust English model
 [`kumargulshan/wav2vec2-base-ls960-noise-robust`](https://huggingface.co/kumargulshan/wav2vec2-base-ls960-noise-robust).
@@ -24,7 +24,7 @@ Built on the noise-robust English model
 ## Record mode
 
 1. **Glossary (optional, up to 20 words).** Before recording or uploading, list names, places or
-   terms you expect to hear.
+   terms you expect to hear, one per line. Each word is shown as a chip; its × removes it.
 2. **Record or upload** (wav, flac, ogg, mp3, up to 50 MB).
 3. **Review.** The transcript comes back with:
    * **Glossary words written in by prediction** (green). See below.
@@ -33,8 +33,13 @@ Built on the noise-robust English model
    * **Flagged words** (dotted): words the model was unsure of. Each has ▶ replay (±1 s around
      the word), the model's other readings and look-alike glossary words, each with its predicted
      likelihood, and a box to type your own wording.
-4. Click any word to replay it. Download the reviewed transcript as `.txt` or `.srt`, with an
-   optional translation (Hindi, French, German or Spanish) next to each sentence.
+4. **Edit any word.** Click a word in the transcript to replay it, type a new wording or
+   **delete** it. Flagged words and glossary words in the Review list have a delete button too.
+   Deleted words are shown struck through, can be restored, and are left out of the downloads.
+5. **Download** the reviewed transcript as `.txt` or `.srt`, with an optional translation (Hindi,
+   French, German or Spanish) next to each sentence.
+6. **Delete recording** clears the audio, transcript and review so you can start again. Audio is
+   processed in memory on the server and never stored.
 
 ### How glossary words enter the transcript (prediction)
 
@@ -68,34 +73,38 @@ word or hear how it should sound. The sentence's meaning is shown in the chosen 
 
 ## Run locally
 
+From the repository root:
+
 ```bash
 pip install -r requirements.txt
-python -m speechnova.download_models    # once; afterwards everything runs offline
-python -m speechnova.app                # http://127.0.0.1:5001
+python -m clearscribe_app.download_models    # once; afterwards everything runs offline
+python -m clearscribe_app.app                # http://127.0.0.1:5001
 ```
 
 Docker (also what the Hugging Face Space runs):
 
 ```bash
-docker build -f speechnova/Dockerfile -t speechnova .
-docker run -p 7860:7860 speechnova
+docker build -f clearscribe_app/Dockerfile -t clearscribe-app .
+docker run -p 7860:7860 clearscribe-app
 ```
 
 Hugging Face Space (free ZeroGPU hardware, Gradio SDK): upload `app.py`, `requirements.txt` and
-`README.md` from `speechnova/space/` to the root of a Space. `app.py` downloads a pinned commit of
-this repository and serves the app; every model runs on the CPU (`SPEECHNOVA_DEVICE=cpu`).
+`README.md` from `clearscribe_app/space/` to the root of a Space. `app.py` downloads a pinned commit of
+this repository and serves the app; every model runs on the CPU (`CLEARSCRIBE_APP_DEVICE=cpu`).
 On CPU hardware, the Docker build above works too.
 
-Settings (environment variables, see `speechnova/config.py`): `SPEECHNOVA_ASR_MODEL`,
-`SPEECHNOVA_LANGUAGES` (e.g. `hi,fr`), `SPEECHNOVA_DEFAULT_LANGUAGE`,
-`SPEECHNOVA_GLOSSARY_INTEGRATE` (0.6), `SPEECHNOVA_GLOSSARY_SUGGEST` (0.4),
-`SPEECHNOVA_LOW_CONFIDENCE` (0.5), `SPEECHNOVA_MAX_UPLOAD_MB` (50).
+Settings (environment variables, see `clearscribe_app/config.py`): `CLEARSCRIBE_APP_ASR_MODEL`,
+`CLEARSCRIBE_APP_LANGUAGES` (e.g. `hi,fr`), `CLEARSCRIBE_APP_DEFAULT_LANGUAGE`,
+`CLEARSCRIBE_APP_GLOSSARY_INTEGRATE` (0.6), `CLEARSCRIBE_APP_GLOSSARY_SUGGEST` (0.4),
+`CLEARSCRIBE_APP_LOW_CONFIDENCE` (0.5), `CLEARSCRIBE_APP_MAX_UPLOAD_MB` (50).
 
 ## Translation of glossary names
 
 OPUS-MT models garble names they have never seen. Glossary words are swapped for numeric
-placeholders before translation and put back afterwards; if a model drops one, the name is
-appended in brackets so it is never lost. Marathi and Urdu OPUS-MT models were tried and left out
+placeholders (101, 202, …) before translation and put back afterwards. If a model drops or alters
+a placeholder, that sentence is translated again with a second set (1001, 2002, …); placeholders
+written in Devanagari digits are recognised, and letters the model glues onto a placeholder are
+removed. If a name is lost both times, it is appended in brackets, so it is never lost. Marathi and Urdu OPUS-MT models were tried and left out
 because they dropped whole sentences.
 
 ## Models and licences
@@ -109,7 +118,7 @@ because they dropped whole sentences.
 ## Layout
 
 ```
-speechnova/
+clearscribe_app/
   config.py            settings and model IDs
   align.py             CTC forced alignment and path scores
   speech.py            recognition (ClearScribe scorer + beam search, then alignment)
@@ -120,5 +129,24 @@ speechnova/
   app.py               Flask routes
   download_models.py   pre-download every model
   templates/, static/  page, recorder and UI
-tests/test_speechnova.py
+tests/test_clearscribe_app.py
 ```
+
+## HTTP API
+
+| Method and path | Purpose |
+|---|---|
+| `GET /` | the web page |
+| `GET /api/config` | speech model, languages, limits, practice sentences |
+| `POST /api/transcribe` | form fields `audio` (file) and `glossary` (text); returns words with timings, confidences, flags, alternatives and glossary matches |
+| `POST /api/translate` | JSON `{"texts": [...], "lang": "hi", "keep": [glossary words]}`; returns `{"translations": [...]}` |
+| `POST /api/speak` | JSON `{"text": "..."}` (one sentence, up to 300 characters); returns `{"url": ...}` for an English voice clip |
+| `GET /api/clips/<id>.wav` | the voice clip (the most recent clips are kept in memory) |
+| `POST /api/practice` | form fields `audio`, `target` (the sentence) and optional `lang`; returns per-word pronunciation results, a 0–100 score and the sentence's meaning |
+
+## Tests
+
+`tests/test_clearscribe_app.py` (run with `python -m pytest` from the repository root) covers
+forced alignment, glossary prediction and integration, flagged-word alternatives, the HTTP routes,
+pronunciation scoring and glossary-name protection in translation. It uses a stub speech model, so
+no download is needed.

@@ -30,7 +30,7 @@ Built on the noise-robust English model
 - **Learning mode**: practise English sentences, hear them spoken, read them aloud and get a
   per-word pronunciation score.
 
-Source code and documentation: https://github.com/chemyukti/clearscribe (`speechnova/`).
+Source code and documentation: https://github.com/chemyukti/clearscribe (`clearscribe_app/`).
 `app.py` here downloads a pinned commit of that repository and serves it. This Space runs on
 ZeroGPU hardware, but ClearScribe's models run on the CPU.
 
