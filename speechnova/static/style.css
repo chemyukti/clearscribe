@@ -91,6 +91,8 @@ button:disabled { opacity: .55; cursor: progress; }
 button.secondary, .button.secondary { background: #fff; color: var(--accent); }
 button.small { padding: 3px 10px; font-size: 14px; }
 button.recording { background: var(--bad); border-color: var(--bad); color: #fff; }
+button.danger { background: #fff; color: var(--bad); border-color: var(--bad); }
+button.danger:hover { background: var(--bad-bg); }
 
 /* tabs */
 .tabs { display: flex; gap: 6px; }
@@ -112,10 +114,20 @@ button.recording { background: var(--bad); border-color: var(--bad); color: #fff
 .g { padding: 0 4px; border-radius: 4px; border-bottom: 2px solid transparent; cursor: pointer; font-weight: 600; }
 .g.integrated, .g.accepted { background: var(--good-bg); border-color: var(--good); }
 .g.pending { background: var(--ok-bg); border-color: var(--ok); font-weight: 500; font-style: italic; }
+.w.deleted { text-decoration: line-through; color: var(--muted); opacity: .75; }
+.w.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
 .legend .w, .legend .g { cursor: default; }
+.word-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; padding: 8px 12px;
+            border: 1px solid var(--accent); border-radius: 10px; background: var(--accent-soft); }
+.word-bar .close { margin-left: auto; }
 
 /* glossary terms */
 .chip.term { font-size: 13px; }
+.glossary-chips { margin: -6px 0 14px; }
+.glossary-chips:empty { display: none; }
+.chip.gterm { display: inline-flex; align-items: center; gap: 4px; padding-right: 4px; font-size: 13px; }
+.chip.gterm .x { background: none; border: 0; color: var(--muted); padding: 0 6px; font-size: 16px; line-height: 1; }
+.chip.gterm .x:hover { color: var(--bad); }
 .chip.term.integrated, .chip.term.heard { background: var(--good-bg); border-color: var(--good); color: var(--good); }
 .chip.term.suggested { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
 .chip.term.not_heard { color: var(--muted); }
@@ -142,6 +154,8 @@ button.recording { background: var(--bad); border-color: var(--bad); color: #fff
 .option.glossary { border-color: var(--accent); color: var(--accent); }
 .option.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .option.on small { color: #e0e7ff; }
+.option.danger { color: var(--bad); border-color: var(--bad); }
+.option.danger.on { background: var(--bad); color: #fff; }
 .custom { display: inline-flex; gap: 4px; }
 .custom input { width: 140px; padding: 3px 8px; font-size: 14px; }
 

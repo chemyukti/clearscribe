@@ -111,11 +111,34 @@ const translations = new Map();     // English sentence -> translation (for the 
 const recReplay = replayer($("#rec-player"));
 const recMode = { rec: null, timer: null };
 
-$("#glossary").addEventListener("input", () => {
-  const n = new Set($("#glossary").value.split(/[\n,;]+/).map((t) => t.trim().toLowerCase()).filter(Boolean)).size;
-  $("#term-count").textContent = n;
-  $("#term-count").parentElement.classList.toggle("error", n > CONFIG.max_terms);
-});
+// Glossary words as typed, one per line (commas and semicolons also separate), without repeats.
+function glossaryTerms() {
+  const seen = new Set();
+  return $("#glossary").value.split(/[\n,;]+/).map((t) => t.trim()).filter((t) => {
+    const key = t.toLowerCase();
+    if (!t || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function showGlossary() {
+  const terms = glossaryTerms();
+  $("#term-count").textContent = terms.length;
+  $("#term-count").parentElement.classList.toggle("error", terms.length > CONFIG.max_terms);
+  $("#glossary-chips").replaceChildren(...terms.map((t) => el("span", { class: "chip gterm" }, [
+    t,
+    el("button", {
+      type: "button", class: "x", title: `Delete “${t}” from the glossary`, "aria-label": `Delete ${t}`, text: "×",
+      onclick: () => {
+        $("#glossary").value = glossaryTerms().filter((x) => x !== t).join("\n");
+        showGlossary();
+      },
+    }),
+  ])));
+}
+
+$("#glossary").addEventListener("input", showGlossary);
 
 async function transcribeAudio(blob, name) {
   const status = $("#rec-status");
@@ -129,6 +152,8 @@ async function transcribeAudio(blob, name) {
     R = await api("/api/transcribe", fd);
     matchState.clear();
     choice.clear();
+    selected = null;
+    $("#word-bar").hidden = true;
     R.glossary_matches.forEach((m) => matchState.set(m.id, m.status));
     $("#rec-player").src = URL.createObjectURL(blob);
     $("#rec-timing").textContent = `${clock(R.duration)} of audio · ready in ` +
@@ -143,6 +168,26 @@ async function transcribeAudio(blob, name) {
     $("#rec-file").disabled = false;
   }
 }
+
+$("#rec-delete").addEventListener("click", () => {
+  if (!R || !confirm("Delete this recording, its transcript and your review changes?")) return;
+  R = null;
+  selected = null;
+  matchState.clear();
+  choice.clear();
+  translations.clear();
+  const player = $("#rec-player");
+  player.pause();
+  if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
+  player.removeAttribute("src");
+  player.load();
+  $("#rec-file").value = "";
+  $("#rec-segments").replaceChildren();
+  $("#review").replaceChildren();
+  $("#word-bar").hidden = true;
+  $("#rec-result").hidden = true;
+  setStatus($("#rec-status"), "Recording deleted. The server keeps no copy of your audio.");
+});
 
 $("#rec-file").addEventListener("change", (e) => {
   const file = e.target.files[0];
@@ -172,11 +217,18 @@ $("#rec-mic").addEventListener("click", async () => {
 });
 
 const applied = (m) => ["integrated", "accepted"].includes(matchState.get(m.id));
+const deleted = (m) => matchState.get(m.id) === "deleted";
+// Words hidden behind a glossary match that is written in, or deleted.
+const covers = (m) => applied(m) || deleted(m);
+
+// A word the user deleted keeps an empty replacement in `choice`.
+const isDeleted = (w) => choice.get(w.i) === "";
+let selected = null;                // word index picked in the transcript (for the word bar)
 
 // The transcript as pieces (plain words and glossary matches, in word order) for one segment.
 function pieces(first, last) {
   const covered = new Set();
-  R.glossary_matches.filter(applied).forEach((m) => { for (let k = m.a_start; k < m.a_end; k++) covered.add(k); });
+  R.glossary_matches.filter(covers).forEach((m) => { for (let k = m.a_start; k < m.a_end; k++) covered.add(k); });
   const isLastSeg = last === R.words.length;
   const out = [];
   for (let i = first; i <= last; i++) {
@@ -197,17 +249,51 @@ function segmentText(seg) {
 }
 
 function wordNode(w) {
-  const replaced = choice.has(w.i);
+  const changed = choice.has(w.i);
+  const gone = isDeleted(w);
+  const replaced = changed && !gone;
   return el("span", {
-    class: `w${w.flagged && !replaced ? " flagged" : ""}${replaced ? " replaced" : ""}`,
-    title: replaced ? `heard “${w.text}”` : `confidence ${pct(w.confidence)}`,
+    class: `w${w.flagged && !changed ? " flagged" : ""}${replaced ? " replaced" : ""}${gone ? " deleted" : ""}` +
+      `${selected === w.i ? " selected" : ""}`,
+    title: gone ? "deleted · click to restore or replay" : replaced ? `heard “${w.text}”` : `confidence ${pct(w.confidence)}`,
     text: replaced ? choice.get(w.i) : w.text,
-    onclick: () => recReplay(w.start, w.end),
+    onclick: () => { selected = w.i; recReplay(w.start, w.end); renderTranscript(); },
   });
+}
+
+// The bar under the legend for the word last clicked in the transcript.
+function renderWordBar() {
+  const bar = $("#word-bar");
+  const w = selected == null ? null : R.words[selected];
+  if (!w) { bar.hidden = true; return; }
+  const gone = isDeleted(w);
+  const now = gone ? "(deleted)" : choice.get(w.i) ?? w.text;
+  const set = (text) => { if (text === null || text === w.text) choice.delete(w.i); else choice.set(w.i, text); renderAll(); };
+  const input = el("input", { type: "text", placeholder: "change to…", "aria-label": `Change ${w.text}` });
+  bar.hidden = false;
+  bar.replaceChildren(...[
+    el("span", { class: "muted", text: `${clock(w.start)} · ` }),
+    el("strong", { text: `“${now}”` }),
+    w.text !== now && !gone ? el("span", { class: "muted", text: ` (heard “${w.text}”)` }) : null,
+    el("button", { class: "small secondary", type: "button", text: "▶ Replay", onclick: () => recReplay(w.start, w.end, 0.6) }),
+    gone
+      ? el("button", { class: "small secondary", type: "button", text: "↺ Restore", onclick: () => set(null) })
+      : el("button", { class: "small danger", type: "button", text: "🗑 Delete word", onclick: () => set("") }),
+    el("form", { class: "custom", onsubmit: (e) => { e.preventDefault(); const t = input.value.trim(); if (t) set(t); } },
+      [input, el("button", { class: "small secondary", type: "submit", text: "Use" })]),
+    choice.has(w.i) && !gone ? el("button", { class: "small secondary", type: "button", text: "Undo change", onclick: () => set(null) }) : null,
+    el("button", { class: "small secondary close", type: "button", text: "✕", title: "Close", onclick: () => { selected = null; renderTranscript(); } }),
+  ].filter(Boolean));
 }
 
 function matchNode(m) {
   const state = matchState.get(m.id);
+  if (state === "deleted") {
+    return el("span", {
+      class: "w deleted", title: "deleted · restore it in the Review list",
+      text: m.standard_text || m.suggested_text, onclick: () => recReplay(m.start, m.end),
+    });
+  }
   if (!applied(m)) {
     // the heard words stay; pending matches are highlighted so they can be found
     if (state !== "pending") return null;
@@ -220,6 +306,7 @@ function matchNode(m) {
 }
 
 function renderTranscript() {
+  if (!R) return;
   const lang = language();
   $("#rec-lang-head").textContent = lang ? lang.name : "";
   const rows = R.segments.map((seg) => {
@@ -242,6 +329,7 @@ function renderTranscript() {
     ]);
   });
   $("#rec-segments").replaceChildren(...rows);
+  renderWordBar();
   updateDownloads();
   translateMissing();
 }
@@ -274,7 +362,7 @@ function updateDownloads() {
   for (const [node, body, ext] of [[$("#rec-txt"), txt + "\n", "txt"], [$("#rec-srt"), srt, "srt"]]) {
     if (node.href.startsWith("blob:")) URL.revokeObjectURL(node.href);
     node.href = URL.createObjectURL(new Blob([body], { type: "text/plain;charset=utf-8" }));
-    node.download = `speechnova-transcript.${ext}`;
+    node.download = `clearscribe-transcript.${ext}`;
   }
 }
 
@@ -291,20 +379,27 @@ function renderReview() {
   for (const m of R.glossary_matches) {
     const state = matchState.get(m.id);
     const set = (s) => () => { matchState.set(m.id, s); renderAll(); };
-    const buttons = applied(m)
+    const buttons = state === "deleted"
+      ? [el("button", { class: "small secondary", text: "↺ Restore", onclick: set(m.status) })]
+      : applied(m)
       ? [el("button", { class: "small secondary", text: "Use heard words", onclick: set("rejected") })]
       : [el("button", { class: "small", text: `Use “${m.suggested_text}”`, onclick: set("accepted") }),
          state === "pending" ? el("button", { class: "small secondary", text: "Keep heard words", onclick: set("rejected") }) : null];
+    if (state !== "deleted") {
+      buttons.push(el("button", { class: "small danger", text: "🗑 Delete", title: "Remove these words from the transcript",
+        onclick: set("deleted") }));
+    }
     items.push({ start: m.start, node: el("li", { class: `item glossary ${state}` }, [
       el("div", { class: "row" }, [
         el("span", { class: "kind", text: state === "integrated" ? "Glossary · written in"
-          : state === "accepted" ? "Glossary · accepted" : state === "rejected" ? "Glossary · not used" : "Glossary · to review" }),
+          : state === "accepted" ? "Glossary · accepted" : state === "rejected" ? "Glossary · not used"
+          : state === "deleted" ? "Glossary · deleted" : "Glossary · to review" }),
         el("span", { class: "muted", text: `${clock(m.start)} · model prediction ${pct(m.prediction)}` }),
       ]),
-      el("p", { class: "change" }, [
-        el("span", { class: "old", text: m.standard_text || "(nothing heard)" }), " → ",
-        el("span", { class: "new", text: m.suggested_text }),
-      ]),
+      el("p", { class: "change" }, state === "deleted"
+        ? [el("span", { class: "old", text: m.standard_text || m.suggested_text }), " → ", el("span", { class: "new", text: "(deleted)" })]
+        : [el("span", { class: "old", text: m.standard_text || "(nothing heard)" }), " → ",
+           el("span", { class: "new", text: m.suggested_text })]),
       el("div", { class: "actions" }, [
         el("button", { class: "small secondary", text: "▶ Replay", onclick: () => recReplay(m.replay_start + 0.75, m.replay_end - 0.75) }),
         ...buttons,
@@ -312,9 +407,11 @@ function renderReview() {
     ]) });
   }
   const covered = new Set();
-  R.glossary_matches.filter(applied).forEach((m) => { for (let k = m.a_start; k < m.a_end; k++) covered.add(k); });
+  R.glossary_matches.filter(covers).forEach((m) => { for (let k = m.a_start; k < m.a_end; k++) covered.add(k); });
   for (const w of R.words.filter((x) => x.flagged && !covered.has(x.i))) {
     const current = choice.get(w.i);
+    const changed = choice.has(w.i);
+    const gone = isDeleted(w);
     const pick = (text) => () => { if (text === null || text === w.text) choice.delete(w.i); else choice.set(w.i, text); renderAll(); };
     const custom = el("input", { type: "text", placeholder: "type a word", "aria-label": `Replacement for ${w.text}` });
     const options = w.alternatives.map((a) => el("button", {
@@ -322,18 +419,20 @@ function renderReview() {
       title: `${a.source === "glossary" ? "from your glossary" : "the model's other reading"} · predicted ${pct(a.prediction)}`,
       onclick: pick(a.text),
     }, [a.text, el("small", { text: ` ${pct(a.prediction)}` })]));
-    items.push({ start: w.start, node: el("li", { class: `item flagged${current ? " done" : ""}` }, [
+    items.push({ start: w.start, node: el("li", { class: `item flagged${changed ? " done" : ""}` }, [
       el("div", { class: "row" }, [
-        el("span", { class: "kind", text: current ? "Unsure word · changed" : "Unsure word" }),
+        el("span", { class: "kind", text: gone ? "Unsure word · deleted" : changed ? "Unsure word · changed" : "Unsure word" }),
         el("span", { class: "muted", text: `${clock(w.start)} · confidence ${pct(w.confidence)}` }),
       ]),
-      el("p", { class: "change" }, current
-        ? [el("span", { class: "old", text: w.text }), " → ", el("span", { class: "new", text: current })]
+      el("p", { class: "change" }, changed
+        ? [el("span", { class: "old", text: w.text }), " → ", el("span", { class: "new", text: gone ? "(deleted)" : current })]
         : [el("span", { class: "new", text: w.text })]),
       el("div", { class: "actions" }, [
         el("button", { class: "small secondary", text: "▶ Replay", onclick: () => recReplay(w.start, w.end, 0.6) }),
-        el("button", { class: `option keep${current ? "" : " on"}`, text: `keep “${w.text}”`, onclick: pick(null) }),
+        el("button", { class: `option keep${changed ? "" : " on"}`, text: `keep “${w.text}”`, onclick: pick(null) }),
         ...options,
+        el("button", { class: `option danger${gone ? " on" : ""}`, text: "🗑 delete", title: "Remove this word from the transcript",
+          onclick: pick("") }),
         el("form", { class: "custom", onsubmit: (e) => { e.preventDefault(); const t = custom.value.trim(); if (t) pick(t)(); } },
           [custom, el("button", { class: "small secondary", type: "submit", text: "Use" })]),
       ]),
@@ -473,5 +572,5 @@ function showAssessment(result, audioUrl) {
 }
 
 // ---------- start ----------
-fetch("/api/config").then((r) => r.json()).then((cfg) => { CONFIG = cfg; applyConfig(); })
+fetch("/api/config").then((r) => r.json()).then((cfg) => { CONFIG = cfg; applyConfig(); showGlossary(); })
   .catch(() => setStatus($("#rec-status"), "Could not reach the ClearScribe server.", true));
