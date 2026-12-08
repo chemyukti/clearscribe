@@ -53,9 +53,31 @@ from speechnova.app import create_app  # noqa: E402
 from speechnova.download_models import main as download_models  # noqa: E402
 
 download_models()  # first start only; afterwards the models come from the cache
-app = WSGIMiddleware(create_app(), workers=4)
+flask_app = WSGIMiddleware(create_app(), workers=4)
+
+
+async def app(scope, receive, send):
+    """ASGI entry point: answers the server's lifespan events and passes HTTP to Flask."""
+    if scope["type"] == "lifespan":
+        while True:
+            message = await receive()
+            if message["type"] == "lifespan.startup":
+                await send({"type": "lifespan.startup.complete"})
+            elif message["type"] == "lifespan.shutdown":
+                await send({"type": "lifespan.shutdown.complete"})
+                return
+    else:
+        await flask_app(scope, receive, send)
+
+
+if spaces is not None:
+    # Runs ZeroGPU's startup report (which finds the GPU function above) when the server starts.
+    from spaces.zero import ZeroGPUMiddleware
+
+    app = ZeroGPUMiddleware(app)
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", 7860)), timeout_keep_alive=600)
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", 7860)), lifespan="on",
+                timeout_keep_alive=600)
