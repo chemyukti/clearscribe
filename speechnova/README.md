@@ -81,8 +81,10 @@ docker build -f speechnova/Dockerfile -t speechnova .
 docker run -p 7860:7860 speechnova
 ```
 
-Hugging Face Space: upload `speechnova/space/Dockerfile` and `speechnova/space/README.md` to the
-root of a Space (replacing its README). They build a pinned commit of this repository.
+Hugging Face Space (free ZeroGPU hardware, Gradio SDK): upload `app.py`, `requirements.txt` and
+`README.md` from `speechnova/space/` to the root of a Space. `app.py` downloads a pinned commit of
+this repository and serves the app; every model runs on the CPU (`SPEECHNOVA_DEVICE=cpu`).
+On CPU hardware, the Docker build above works too.
 
 Settings (environment variables, see `speechnova/config.py`): `SPEECHNOVA_ASR_MODEL`,
 `SPEECHNOVA_LANGUAGES` (e.g. `hi,fr`), `SPEECHNOVA_DEFAULT_LANGUAGE`,

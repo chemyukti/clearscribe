@@ -11,7 +11,7 @@ from clearscribe.asr import SpeechModel
 from clearscribe.decoder import beam_decode
 
 from .align import align_words
-from .config import ASR_MODEL
+from .config import ASR_MODEL, DEVICE
 
 _model = None
 _lock = threading.Lock()
@@ -22,7 +22,7 @@ def get_asr_model() -> SpeechModel:
     global _model
     with _lock:
         if _model is None:
-            _model = SpeechModel(ASR_MODEL)
+            _model = SpeechModel(ASR_MODEL, device=DEVICE)
         return _model
 
 

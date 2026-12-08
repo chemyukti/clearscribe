@@ -11,7 +11,7 @@ import re
 import threading
 from collections import OrderedDict
 
-from .config import LANGUAGES
+from .config import DEVICE, LANGUAGES
 
 CACHE_SIZE = 512
 
@@ -19,7 +19,7 @@ CACHE_SIZE = 512
 class Translator:
     def __init__(self, languages=None, device: str = None):
         self.languages = languages or LANGUAGES
-        self.device = device
+        self.device = device or DEVICE
         self._models = {}
         self._lock = threading.Lock()
         self._cache = OrderedDict()  # (lang, text) -> translation; live mode repeats itself a lot

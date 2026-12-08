@@ -3,8 +3,10 @@ title: ClearScribe
 emoji: 🎧
 colorFrom: indigo
 colorTo: blue
-sdk: docker
-app_port: 7860
+sdk: gradio
+sdk_version: 6.32.0
+python_version: '3.12'
+app_file: app.py
 pinned: false
 short_description: Noise-robust English transcription with glossary prediction
 models:
@@ -29,6 +31,7 @@ Built on the noise-robust English model
   per-word pronunciation score.
 
 Source code and documentation: https://github.com/chemyukti/clearscribe (`speechnova/`).
-The Dockerfile here builds a pinned commit of that repository.
+`app.py` here downloads a pinned commit of that repository and serves it. This Space runs on
+ZeroGPU hardware, but ClearScribe's models run on the CPU.
 
 The tutor's voice (facebook/mms-tts-eng) is licensed CC-BY-NC 4.0 (non-commercial use).
