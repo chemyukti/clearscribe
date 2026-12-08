@@ -34,9 +34,9 @@ Example: a noisy clip says "We met near Neeladri Road", and the glossary is `Nee
 | Suggestion (pending review) | neela road → **Neeladri Road**, 0:03.2–0:04.1, ▶ replay |
 | Glossary status | Neeladri Road: suggested · Aniruddha: not heard |
 
-## SpeechNova
+## Record and Learning modes (`speechnova/`)
 
-The `speechnova/` package is a separate app built on the same scorer and decoder, using the
+The `speechnova/` package is a second ClearScribe app built on the same scorer and decoder, using the
 noise-robust model `kumargulshan/wav2vec2-base-ls960-noise-robust`: Record mode with
 prediction-based glossary integration and flagged-word review, and a Learning mode pronunciation
 tutor. See [speechnova/README.md](speechnova/README.md).

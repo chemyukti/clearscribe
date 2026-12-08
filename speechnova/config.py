@@ -1,4 +1,4 @@
-"""SpeechNova settings. Every model ID can be overridden with an environment variable."""
+"""ClearScribe settings. Every model ID can be overridden with an environment variable."""
 
 import os
 from dataclasses import dataclass
@@ -7,6 +7,10 @@ from clearscribe.config import GLOSSARY_BOOST, MAX_GLOSSARY_TERMS  # noqa: F401 
 
 # English speech recognition: noise-robust wav2vec 2.0 base, fine-tuned on LibriSpeech 960 h.
 ASR_MODEL = os.environ.get("SPEECHNOVA_ASR_MODEL", "kumargulshan/wav2vec2-base-ls960-noise-robust")
+
+# Device for every model: "cpu" or "cuda". Empty means cuda when available, else cpu.
+# The ZeroGPU Space sets "cpu": there CUDA only exists inside GPU-scheduled functions.
+DEVICE = os.environ.get("SPEECHNOVA_DEVICE") or None
 
 # English voice for the tutor's "listen" button.
 ENGLISH_TTS_MODEL = os.environ.get("SPEECHNOVA_ENGLISH_TTS", "facebook/mms-tts-eng")

@@ -1,1 +1,1 @@
-"""SpeechNova: offline English speech-to-speech translation and pronunciation tutor."""
+"""ClearScribe Record and Learning modes on the noise-robust wav2vec 2.0 model."""

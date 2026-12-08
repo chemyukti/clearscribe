@@ -1,4 +1,4 @@
-"""SpeechNova web app (Flask): record mode with glossary review, and an English pronunciation tutor.
+"""ClearScribe web app (Flask): record mode with glossary review, and an English pronunciation tutor.
 
 Run:  python -m speechnova.app    then open http://127.0.0.1:5001
 """

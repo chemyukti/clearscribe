@@ -1,5 +1,5 @@
 ---
-title: SpeechNova
+title: ClearScribe
 emoji: 🎧
 colorFrom: indigo
 colorTo: blue
@@ -16,11 +16,10 @@ models:
   - Helsinki-NLP/opus-mt-en-es
 ---
 
-# SpeechNova (Record + Learning modes)
+# ClearScribe (Record + Learning modes)
 
-A focused SpeechNova build on the noise-robust English model
+Built on the noise-robust English model
 [`kumargulshan/wav2vec2-base-ls960-noise-robust`](https://huggingface.co/kumargulshan/wav2vec2-base-ls960-noise-robust).
-It has two modes; live translation and voice/tone controls are not part of this build.
 
 ## Record mode
 
@@ -40,7 +39,7 @@ It has two modes; live translation and voice/tone controls are not part of this 
 ### How glossary words enter the transcript (prediction)
 
 The audio is scored once by the wav2vec 2.0 CTC model. For every stretch of the transcript that
-looks like a glossary word (and for stretches the glossary-boosted decoder rewrote), SpeechNova
+looks like a glossary word (and for stretches the glossary-boosted decoder rewrote), ClearScribe
 asks the model how well each spelling fits the **same audio frames**: the best CTC path score of
 the glossary word against the best path score of what was heard, averaged per frame:
 
@@ -63,7 +62,7 @@ posteriors (`align.py`), so replay windows line up with the audio.
 ## Learning mode
 
 Pick a practice sentence (Beginner / Intermediate / Advanced) or type your own, press 🔊 Listen
-(English voice, MMS-TTS), then **Read it aloud**. SpeechNova scores each word as correct, unclear,
+(English voice, MMS-TTS), then **Read it aloud**. ClearScribe scores each word as correct, unclear,
 close, wrong or missed, gives a 0–100 score with feedback, and lets you replay how you said each
 word or hear how it should sound. The sentence's meaning is shown in the chosen language.
 
@@ -82,8 +81,10 @@ docker build -f speechnova/Dockerfile -t speechnova .
 docker run -p 7860:7860 speechnova
 ```
 
-Hugging Face Space: upload `speechnova/space/Dockerfile` and `speechnova/space/README.md` to the
-root of a Space (replacing its README). They build a pinned commit of this repository.
+Hugging Face Space (free ZeroGPU hardware, Gradio SDK): upload `app.py`, `requirements.txt` and
+`README.md` from `speechnova/space/` to the root of a Space. `app.py` downloads a pinned commit of
+this repository and serves the app; every model runs on the CPU (`SPEECHNOVA_DEVICE=cpu`).
+On CPU hardware, the Docker build above works too.
 
 Settings (environment variables, see `speechnova/config.py`): `SPEECHNOVA_ASR_MODEL`,
 `SPEECHNOVA_LANGUAGES` (e.g. `hi,fr`), `SPEECHNOVA_DEFAULT_LANGUAGE`,

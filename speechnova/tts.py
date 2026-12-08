@@ -4,13 +4,13 @@ import threading
 
 import numpy as np
 
-from .config import ENGLISH_TTS_MODEL
+from .config import DEVICE, ENGLISH_TTS_MODEL
 
 
 class Synthesizer:
     def __init__(self, model_name: str = ENGLISH_TTS_MODEL, device: str = None):
         self.model_name = model_name
-        self.device = device
+        self.device = device or DEVICE
         self._loaded = None
         self._lock = threading.Lock()
 

@@ -1,4 +1,4 @@
-"""Download every model SpeechNova uses into the Hugging Face cache, so the app can run offline.
+"""Download every model ClearScribe uses into the Hugging Face cache, so the app can run offline.
 
     python -m speechnova.download_models
 """
