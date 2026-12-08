@@ -12,7 +12,7 @@ ENV HOME=/home/user \
     PYTHONUNBUFFERED=1
 WORKDIR /home/user/app
 
-ARG SPEECHNOVA_COMMIT=ebb48addf9ebe6bb69602a6915497caeec617723
+ARG SPEECHNOVA_COMMIT=9518b8da31cc3f5d968dab2a9a07fc5d9e40c24b
 RUN python -c "import io, tarfile, urllib.request; \
 url = 'https://codeload.github.com/chemyukti/clearscribe/tar.gz/${SPEECHNOVA_COMMIT}'; \
 tar = tarfile.open(fileobj=io.BytesIO(urllib.request.urlopen(url).read()), mode='r:gz'); \
