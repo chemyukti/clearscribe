@@ -11,7 +11,49 @@ short_description: Glossary-assisted review for noisy interview transcripts
 
 # ClearScribe
 
-Glossary-assisted transcription review for noisy English interviews.
+ClearScribe is a noise-robust English speech-to-text project. It has two web apps that share one
+wav2vec 2.0 CTC scorer and one glossary-aware CTC beam-search decoder (`clearscribe/`):
+
+| | Glossary review app | Record and Learning app |
+|---|---|---|
+| Folder | `app.py`, `clearscribe/`, `templates/`, `static/` | `clearscribe_app/` |
+| Speech model | `facebook/wav2vec2-base-960h` (or your own finetuned model) | [`kumargulshan/wav2vec2-base-ls960-noise-robust`](https://huggingface.co/kumargulshan/wav2vec2-base-ls960-noise-robust) |
+| What it does | Upload an interview, decode it with and without a glossary, accept or reject each glossary suggestion | **Record mode**: glossary words integrated by the model's prediction, flagged-word review with replay, replace and delete, translated `.txt`/`.srt` export. **Learning mode**: pronunciation tutor |
+| Run | `python app.py` → http://127.0.0.1:5000 | `python -m clearscribe_app.app` → http://127.0.0.1:5001 |
+| Details | this file | [clearscribe_app/README.md](clearscribe_app/README.md) |
+
+**Live demo** of the Record and Learning app: https://huggingface.co/spaces/ChemYukti/clearscribe
+
+### Quick start (both apps)
+
+```bash
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python -m pytest                                        # 38 tests, no model download needed
+
+python app.py                                           # Glossary review app, port 5000
+python -m clearscribe_app.download_models               # once: speech, voice and translation models
+python -m clearscribe_app.app                           # Record and Learning app, port 5001
+```
+
+Tested with Python 3.12 and 3.13. Everything runs on a CPU; a GPU is used automatically when one is present.
+
+### Repository layout
+
+```
+app.py                     Glossary review app: Flask routes
+clearscribe/               shared core: audio loading, wav2vec 2.0 scoring, CTC beam search with
+                           glossary boost, review queue, evaluation script
+templates/, static/        Glossary review app page and frontend
+clearscribe_app/           Record and Learning app (see its README)
+  space/                   files for the Hugging Face Space (ZeroGPU, Gradio SDK)
+  Dockerfile               container for CPU hosting
+tests/                     pytest suite for both apps
+Dockerfile                 container for the Glossary review app
+requirements.txt           dependencies for both apps
+```
+
+## Glossary review app
 
 Before uploading a recording, the interviewer can list up to 20 names, places or short phrases
 they expect to hear (for example the speaker's name or the street where the interview took place).
@@ -34,14 +76,7 @@ Example: a noisy clip says "We met near Neeladri Road", and the glossary is `Nee
 | Suggestion (pending review) | neela road → **Neeladri Road**, 0:03.2–0:04.1, ▶ replay |
 | Glossary status | Neeladri Road: suggested · Aniruddha: not heard |
 
-## Record and Learning modes (`speechnova/`)
-
-The `speechnova/` package is a second ClearScribe app built on the same scorer and decoder, using the
-noise-robust model `kumargulshan/wav2vec2-base-ls960-noise-robust`: Record mode with
-prediction-based glossary integration and flagged-word review, and a Learning mode pronunciation
-tutor. See [speechnova/README.md](speechnova/README.md).
-
-## Run the app
+### Run the app
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
@@ -69,7 +104,7 @@ Other settings (environment variables, see `clearscribe/config.py`):
 | `CLEARSCRIBE_CHUNK_SECONDS` | `20` | Long audio is scored in windows of this length, with 2 s of context on each side |
 | `CLEARSCRIBE_UPLOAD_DIR` | system temp dir | Where uploaded audio is kept while the server runs |
 
-## How the glossary boost works
+### How the glossary boost works
 
 `clearscribe/decoder.py` is a character-level CTC prefix beam search. Glossary terms are stored in a
 character trie, and multi-word terms keep the word delimiter between their words. While a
@@ -90,7 +125,7 @@ confidence is the minimum posterior of the word's characters at those frames, th
 used for word-level error flags. A word forced in by the glossary against weak evidence therefore
 shows low confidence.
 
-## Evaluate glossary off vs. on
+### Evaluate glossary off vs. on
 
 Run the same held-out noisy clips with the glossary off and on:
 
@@ -113,16 +148,16 @@ Reported for glossary **off** and **on** (*on* means every suggestion accepted):
 
 Results are written to `summary.json` (overall and per noise condition) and `per_clip.csv`.
 
-## Tests
+### Tests
 
 ```bash
 python -m pytest
 ```
 
-The tests use synthetic CTC posteriors in the model's vocabulary layout and a stub model, so they
+The tests for both apps use synthetic CTC posteriors in the model's vocabulary layout and a stub model, so they
 run without downloading the network.
 
-## Layout
+### Layout (Glossary review app)
 
 ```
 app.py                    Flask routes (upload, job, audio, review, export)
@@ -139,7 +174,27 @@ static/app.js, style.css  frontend
 tests/                    pytest suite
 ```
 
-## Scope
+### Scope
 
 No model retraining, speaker identification or multilingual support. The glossary applies to one
 upload only and is not stored across recordings.
+
+## Record and Learning app
+
+Full documentation: [clearscribe_app/README.md](clearscribe_app/README.md). In short:
+
+* **Glossary (up to 20 words)** entered before recording or uploading. Each glossary word is shown
+  as a chip with × to remove it.
+* **Prediction-based integration.** For every stretch of the transcript that resembles a glossary
+  word, the speech model scores the glossary spelling against what was heard on the same audio
+  frames. Strong predictions are written into the transcript, weaker ones are left for review.
+* **Review.** Words the model was unsure of are flagged. Each can be replayed (±1 s), replaced by
+  one of the model's other readings, a look-alike glossary word or the user's own text, or deleted.
+  Any transcript word can be clicked to replay, change or delete it, and every change can be undone.
+  **Delete recording** clears the audio, transcript and review.
+* **Export** `.txt` or `.srt`, with an optional Hindi, French, German or Spanish translation that
+  keeps glossary names unchanged.
+* **Learning mode.** Practice sentences at three levels, an English voice to listen to, and a
+  per-word pronunciation score (0–100) after reading aloud.
+
+Audio is processed in memory and never stored on the server.

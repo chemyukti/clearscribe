@@ -1,7 +1,7 @@
 """ClearScribe on a Hugging Face ZeroGPU Space.
 
 ZeroGPU Spaces only accept the Gradio SDK, which starts this file. It downloads a pinned commit of
-https://github.com/chemyukti/clearscribe and serves its Flask app (speechnova/) on port 7860.
+https://github.com/chemyukti/clearscribe and serves its Flask app (clearscribe_app/) on port 7860.
 
 All models run on the CPU: a minute of audio takes a few seconds there, and CPU time does not count
 against each visitor's small daily ZeroGPU quota.
@@ -18,12 +18,12 @@ try:  # On ZeroGPU, `spaces` must be imported before torch.
 except ImportError:  # running somewhere else
     spaces = None
 
-COMMIT = os.environ.get("CLEARSCRIBE_COMMIT", "74a91ab09a4619b9fea790048be48d656ad5bda1")
+COMMIT = os.environ.get("CLEARSCRIBE_COMMIT", "38870c5209f9d544aa18c9ecef0314224bd7903e")
 CODE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clearscribe-src")
 
 
 def fetch_code():
-    if os.path.isdir(os.path.join(CODE_DIR, "speechnova")):
+    if os.path.isdir(os.path.join(CODE_DIR, "clearscribe_app")):
         return
     url = f"https://codeload.github.com/chemyukti/clearscribe/tar.gz/{COMMIT}"
     with urllib.request.urlopen(url, timeout=120) as response:
@@ -44,13 +44,13 @@ if spaces is not None:
         return torch.cuda.is_available()
 
 
-os.environ.setdefault("SPEECHNOVA_DEVICE", "cpu")
+os.environ.setdefault("CLEARSCRIBE_APP_DEVICE", "cpu")
 fetch_code()
 sys.path.insert(0, CODE_DIR)
 
 from a2wsgi import WSGIMiddleware  # noqa: E402
-from speechnova.app import create_app  # noqa: E402
-from speechnova.download_models import main as download_models  # noqa: E402
+from clearscribe_app.app import create_app  # noqa: E402
+from clearscribe_app.download_models import main as download_models  # noqa: E402
 
 download_models()  # first start only; afterwards the models come from the cache
 flask_app = WSGIMiddleware(create_app(), workers=4)

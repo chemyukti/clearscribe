@@ -1,6 +1,6 @@
 """Download every model ClearScribe uses into the Hugging Face cache, so the app can run offline.
 
-    python -m speechnova.download_models
+    python -m clearscribe_app.download_models
 """
 
 from transformers import (AutoTokenizer, MarianMTModel, MarianTokenizer, VitsModel, Wav2Vec2ForCTC,

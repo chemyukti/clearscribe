@@ -7,12 +7,12 @@ import soundfile as sf
 from clearscribe.decoder import Word, beam_decode
 from clearscribe.glossary import parse_glossary
 from conftest import FRAME_SECONDS, NEELADRI_FRAMES, VOCAB, FakeModel, frames_to_log_probs, spell
-from speechnova.align import align_words, path_score
-from speechnova.app import create_app
-from speechnova.review import alternatives, transcribe
-from speechnova.speech import tidy
-from speechnova.translate import Translator, shield, unshield
-from speechnova.tutor import assess
+from clearscribe_app.align import align_words, path_score
+from clearscribe_app.app import create_app
+from clearscribe_app.review import alternatives, transcribe
+from clearscribe_app.speech import tidy
+from clearscribe_app.translate import Translator, shield, unshield
+from clearscribe_app.tutor import assess
 
 
 def wav_bytes(seconds=1.0):
