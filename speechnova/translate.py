@@ -4,7 +4,9 @@ Each language's model is loaded the first time it is used and then kept in memor
 
 Names the models have never seen (glossary words such as "Aniruddha") can make them loop or garble
 the sentence. Words passed in ``keep`` are swapped for numeric placeholders, which the models copy
-through, and put back afterwards; a name whose placeholder is lost is added in brackets at the end.
+through, and put back afterwards. A sentence whose placeholder the model drops or changes is
+translated once more with a second set of placeholders (101 -> 1001); a name lost both times is added
+in brackets at the end.
 """
 
 import re
@@ -44,6 +46,13 @@ class Translator:
         if keep:
             shielded = [shield(t, keep) for t in texts]
             done = self.translate([t for t, _ in shielded], lang)
+            retry = [i for i, (d, (_, names)) in enumerate(zip(done, shielded)) if lost(d, names)]
+            if retry:
+                again = [shield(texts[i], keep, first=1001) for i in retry]
+                redone = self.translate([t for t, _ in again], lang)
+                for i, d, sh in zip(retry, redone, again):
+                    if len(lost(d, sh[1])) < len(lost(done[i], shielded[i][1])):
+                        done[i], shielded[i] = d, sh
             return [unshield(d, names) for d, (_, names) in zip(done, shielded)]
         out = [self._cache.get((lang, t)) if t.strip() else "" for t in texts]
         todo = [i for i, r in enumerate(out) if r is None]
@@ -68,16 +77,26 @@ class Translator:
         return out
 
 
-def _placeholders():
-    for zeros in range(1, 4):
+def _placeholders(first=101):
+    for zeros in range(len(str(first)) - 2, 4):
         for d in range(1, 10):
             yield f"{d}{'0' * zeros}{d}"
 
 
-def shield(text: str, keep) -> tuple:
+# The Hindi model sometimes writes a placeholder in Devanagari digits (202 -> २०२).
+_DIGITS = {str(i): f"[{i}{chr(0x966 + i)}]" for i in range(10)}
+
+
+def _slot_pattern(slot: str) -> str:
+    # letters glued straight after a placeholder are the model's garbled leftover of the next word
+    # ("202NT" from "202 nir"), so they are replaced along with it
+    return r"(?<![\d\u0966-\u096f])" + "".join(_DIGITS[c] for c in slot) + r"(?![\d\u0966-\u096f])[A-Za-z]*"
+
+
+def shield(text: str, keep, first: int = 101) -> tuple:
     """Replace the ``keep`` words in ``text`` with placeholders; returns (text, {placeholder: word})."""
     names = {}
-    slots = (p for p in _placeholders() if p not in text)
+    slots = (p for p in _placeholders(first) if p not in text)
     for word in sorted({k.strip() for k in keep if k.strip()}, key=len, reverse=True):
         pattern = re.compile(r"(?<![\w'])" + re.escape(word) + r"(?![\w'])", re.IGNORECASE)
         if pattern.search(text):
@@ -89,11 +108,13 @@ def shield(text: str, keep) -> tuple:
     return text, names
 
 
+def lost(text: str, names: dict) -> list:
+    """The ``names`` whose placeholder is missing from a translation."""
+    return [word for slot, word in names.items() if not re.search(_slot_pattern(slot), text)]
+
+
 def unshield(text: str, names: dict) -> str:
-    lost = []
+    missing = lost(text, names)
     for slot, word in names.items():
-        if re.search(rf"(?<!\d){slot}(?!\d)", text):
-            text = re.sub(rf"(?<!\d){slot}(?!\d)", word, text)
-        else:
-            lost.append(word)
-    return text + (f" ({', '.join(lost)})" if lost else "")
+        text = re.sub(_slot_pattern(slot), lambda _: word, text)
+    return text + (f" ({', '.join(missing)})" if missing else "")

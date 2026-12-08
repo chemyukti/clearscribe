@@ -11,7 +11,7 @@ from speechnova.align import align_words, path_score
 from speechnova.app import create_app
 from speechnova.review import alternatives, transcribe
 from speechnova.speech import tidy
-from speechnova.translate import shield, unshield
+from speechnova.translate import Translator, shield, unshield
 from speechnova.tutor import assess
 
 
@@ -176,6 +176,20 @@ def test_shield_keeps_glossary_names():
     assert unshield("हम 202 के पास 101 मिले.", names) == "हम Aniruddha के पास Neeladri Road मिले."
     assert unshield("हम मिले.", names) == "हम मिले. (Neeladri Road, Aniruddha)"
     assert shield("Plain text", ["Kolkata"]) == ("Plain text", {})
+    # the Hindi model can write 202 as २०२, or glue a garbled next word onto it ("202NT")
+    assert unshield("हम 202NT १०१ कल मिले.", names) == "हम Aniruddha Neeladri Road कल मिले."
+    assert shield("We met Aniruddha.", ["Aniruddha"], first=1001) == ("We met 1001.", {"1001": "Aniruddha"})
+
+
+def test_lost_glossary_name_is_translated_again():
+    class Garbling(Translator):
+        def translate(self, texts, lang, keep=()):
+            if keep:
+                return super().translate(texts, lang, keep)
+            return [t.replace("202", "102") for t in texts]  # mangles the first placeholder set only
+
+    out = Garbling().translate(["We met Aniruddha near Neeladri Road."], "hi", keep=["Neeladri Road", "Aniruddha"])
+    assert out == ["We met Aniruddha near Neeladri Road."]
 
 
 def test_tidy():
