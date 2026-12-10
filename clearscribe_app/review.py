@@ -10,14 +10,20 @@ Glossary words (up to 20) are integrated into the transcript through the model's
    per-character agreement, ``exp(-max(0, heard - term) / characters)``. 100 % means the model finds
    the term at least as likely as what it heard.
 3. Candidates with a prediction of at least ``GLOSSARY_INTEGRATE`` whose heard words also look like
-   the term are written into the transcript; others with at least ``GLOSSARY_SUGGEST`` wait for
-   review. Each can be replayed, and reverted or accepted.
+   the term are written into the transcript ("apply" mode); others with at least
+   ``GLOSSARY_SUGGEST`` wait for review. In "suggest" mode nothing is written in until accepted.
+   Each can be replayed, and reverted or accepted.
+4. Optional aggressive spotting (``spotting.py``) also scores spelling variants, acronyms as
+   spoken letters and terms run together with the next or previous word.
+5. A term that changes several heard words (GOSHEN COME -> Gulshan Kumar) is split into one part
+   per changed word, so each word can be accepted or undone on its own; the parts share a group.
 
-Every low-confidence word is also flagged, with replacement options scored the same way: other
-spellings the frame posteriors nearly support (the runner-up character at the least certain frames)
-and look-alike glossary words. The user can also type a replacement.
+Every word gets an error risk (``risk.py``); risky words are flagged, with replacement options
+scored the same way: other spellings the frame posteriors nearly support (the runner-up character at
+the least certain frames) and look-alike glossary words. The user can also type a replacement.
 """
 
+import re
 import time
 from difflib import SequenceMatcher
 
@@ -27,11 +33,12 @@ from clearscribe.config import SAMPLE_RATE
 from clearscribe.decoder import beam_decode
 from clearscribe.glossary import build_suggestions, find_occurrences
 
+from . import spotting
 from .align import align_words, path_score
-from .config import (GLOSSARY_INTEGRATE, GLOSSARY_SUGGEST, LOW_CONFIDENCE, MAX_ALTERNATIVES,
-                     MIN_ALTERNATIVE, REPLAY_PADDING_SECONDS, SEGMENT_MAX_WORDS,
+from .config import (FLAG_THRESHOLD, GLOSSARY_INTEGRATE, GLOSSARY_SUGGEST, MAX_ALTERNATIVES,
+                     MIN_ALTERNATIVE, MIN_FLAG_THRESHOLD, REPLAY_PADDING_SECONDS, SEGMENT_MAX_WORDS,
                      SEGMENT_PAUSE_SECONDS)
-from .speech import tidy
+from .risk import word_risk
 
 PAD_FRAMES = 2          # frames of context around a word when scoring replacement options
 UNCERTAIN_FRAMES = 6    # how many of the least certain frames to try the runner-up character at
@@ -139,16 +146,96 @@ def _candidate(words, i, j, term_words, display, terms, log_probs, vocab, fs, du
     end = words[j - 1].end if j > i else (words[i].start if i < len(words) else duration)
     a, b = _frames(start, end, fs, len(log_probs))
     heard = " ".join(w.text for w in words[i:j])
-    p = prediction(log_probs[a:b], " ".join(term_words), heard, vocab)
-    if p is None:
+    span = log_probs[a:b]
+    forms = [" ".join(term_words)] if isinstance(term_words, (list, tuple)) else term_words["forms"]
+    base = _text_score(span, heard, vocab)
+    best = max((s for s in (_text_score(span, f, vocab) for f in forms) if s is not None), default=None)
+    if base is None or best is None:
         return None
+    p = float(np.exp(-max(0.0, base - best) / max(1, len(span))))
+    n_words = len(forms[0].split())
     return {"a_start": i, "a_end": j, "terms": terms, "standard_text": heard.lower(),
             "suggested_text": display, "start": round(start, 3), "end": round(end, 3),
-            "prediction": round(p, 4), "similarity": round(_similar(" ".join(term_words), heard), 4),
-            "extra_words": max(0, (j - i) - len(term_words))}
+            "prediction": round(p, 4), "support": round(best - base, 2),
+            "similarity": round(_similar(forms[0], heard), 4), "kind": "glossary",
+            "extra_words": max(0, (j - i) - n_words)}
 
 
-def glossary_matches(words, assisted_words, terms, log_probs, vocab, fs, duration) -> list:
+def _spotted(words, term, display, log_probs, vocab, fs, duration) -> list:
+    """Aggressive spotting candidates for one term (spelling variants, acronyms, run-together words)."""
+    texts = [w.text for w in words]
+    forms = spotting.term_forms(term)
+    if not spotting.long_enough(term, forms):
+        return []
+    n, tl = len(term.words), spotting.letters(term.normalized)
+    out = []
+    for i in range(len(words)):
+        for j in range(i + 1, min(len(words), i + n + MAX_EXTRA_WORDS) + 1):
+            stretch = " ".join(texts[i:j])
+            if term.normalized in stretch or not 0.5 <= len(spotting.letters(stretch)) / len(tl) <= 2.0:
+                continue
+            d = spotting.stretch_distance(stretch, forms)
+            if d > spotting.SPOT_MAX_DIST:
+                continue
+            c = _candidate(words, i, j, {"forms": forms}, display, [term.display], log_probs, vocab, fs,
+                           duration)
+            if c:
+                out.append({**c, "kind": "spot", "distance": round(d, 4)})
+        for rest, side, d in spotting.split_candidates(texts[i], term, forms):
+            joined = [f"{f} {rest}" if side == "pre" else f"{rest} {f}" for f in forms]
+            shown = f"{display} {rest.lower()}" if side == "pre" else f"{rest.lower()} {display}"
+            c = _candidate(words, i, i + 1, {"forms": joined}, shown, [term.display], log_probs, vocab, fs,
+                           duration)
+            if c:
+                out.append({**c, "kind": "spot", "distance": round(d, 4), "extra_words": 0})
+    return out
+
+
+def _integrate(c) -> bool:
+    """Written in only when the audio predicts it and the heard words look like it, too."""
+    if c["prediction"] >= GLOSSARY_INTEGRATE and c["similarity"] >= INTEGRATE_SIMILARITY:
+        return True
+    return (c.get("kind") == "spot" and c["support"] >= spotting.SPOT_MARGIN
+            and c["distance"] <= spotting.SPOT_DIST)
+
+
+def _split_parts(c, words) -> list:
+    """One match per changed heard word (see module doc, step 5); unchanged words join a neighbour."""
+    heard = [w.text for w in words[c["a_start"]:c["a_end"]]]
+    shown = c["suggested_text"].split()
+    norm = [re.sub(r"[^A-Z']", "", w.upper()) for w in shown]
+    if len(heard) + len(shown) < 3:
+        return [c]
+    parts, pending_equal = [], None
+    for tag, i1, i2, j1, j2 in SequenceMatcher(a=heard, b=norm, autojunk=False).get_opcodes():
+        if tag == "equal":
+            if parts:
+                parts[-1] = (parts[-1][0], i2, parts[-1][2], j2)
+            else:
+                pending_equal = (i1, i2, j1, j2)
+            continue
+        new = ([(i1 + k, i1 + k + 1, j1 + k, j1 + k + 1) for k in range(i2 - i1)]
+               if tag == "replace" and i2 - i1 == j2 - j1 else [(i1, i2, j1, j2)])
+        if pending_equal and not parts:
+            new[0] = (pending_equal[0], new[0][1], pending_equal[2], new[0][3])
+            pending_equal = None
+        parts += new
+    if len(parts) < 2:
+        return [c]
+    out = []
+    for k, (i1, i2, j1, j2) in enumerate(parts, 1):
+        a, b = c["a_start"] + i1, c["a_start"] + i2
+        out.append({**c, "id": f"{c['id']}.{k}", "group": c["id"], "part": k, "n_parts": len(parts),
+                    "group_text": [c["standard_text"], c["suggested_text"]],
+                    "a_start": a, "a_end": b, "standard_text": " ".join(heard[i1:i2]).lower(),
+                    "suggested_text": " ".join(shown[j1:j2]),
+                    "start": round(words[a].start, 3) if b > a else c["start"],
+                    "end": round(words[b - 1].end, 3) if b > a else c["end"]})
+    return out
+
+
+def glossary_matches(words, assisted_words, terms, log_probs, vocab, fs, duration, mode="apply",
+                     aggressive=False) -> list:
     """Places where the model predicts a glossary term, integrated or suggested (see module doc)."""
     texts = [w.text for w in words]
     cands = []
@@ -164,16 +251,20 @@ def glossary_matches(words, assisted_words, terms, log_probs, vocab, fs, duratio
                                duration)
                 if c:
                     cands.append(c)
+        if aggressive:
+            cands += _spotted(words, term, display, log_probs, vocab, fs, duration)
     # where the boosted beam search wrote the term, keep its wording (it may move neighbours too)
     for s in build_suggestions(words, assisted_words, terms, duration):
         span_words = s["suggested_text"].split()
         norm = " ".join(w.upper() for w in span_words)
         a, b = _frames(s["start"], s["end"], fs, len(log_probs))
-        p = prediction(log_probs[a:b], norm, s["standard_text"].upper(), vocab)
-        if p is not None:
+        cand = _text_score(log_probs[a:b], norm, vocab)
+        base = _text_score(log_probs[a:b], s["standard_text"].upper(), vocab)
+        if cand is not None and base is not None:
+            p = float(np.exp(-max(0.0, base - cand) / max(1, b - a)))
             cands.append({**{k: s[k] for k in ("a_start", "a_end", "terms", "standard_text",
                                                 "suggested_text", "start", "end")},
-                          "prediction": round(p, 4),
+                          "prediction": round(p, 4), "support": round(cand - base, 2), "kind": "glossary",
                           "similarity": round(_similar(norm, s["standard_text"].upper()), 4),
                           "extra_words": 0})
 
@@ -189,19 +280,21 @@ def glossary_matches(words, assisted_words, terms, log_probs, vocab, fs, duratio
         used |= span
         chosen.append(c)
     chosen.sort(key=lambda c: (c["a_start"], c["a_end"]))
+    out = []
     for k, c in enumerate(chosen, 1):
         c["id"] = f"g{k}"
-        # written in only when the audio predicts it and the heard words look like it, too
-        integrate = c["prediction"] >= GLOSSARY_INTEGRATE and c["similarity"] >= INTEGRATE_SIMILARITY
-        c["status"] = "integrated" if integrate else "pending"
+        c["status"] = "integrated" if mode == "apply" and _integrate(c) else "pending"
         del c["extra_words"]
-        c["replay_start"] = round(max(0.0, c["start"] - REPLAY_PADDING_SECONDS), 3)
-        c["replay_end"] = round(min(duration, c["end"] + REPLAY_PADDING_SECONDS), 3)
-    return chosen
+        for part in _split_parts(c, words):
+            part["replay_start"] = round(max(0.0, part["start"] - REPLAY_PADDING_SECONDS), 3)
+            part["replay_end"] = round(min(duration, part["end"] + REPLAY_PADDING_SECONDS), 3)
+            out.append(part)
+    return out
 
 
 def term_status(terms, words, matches) -> list:
-    texts = [w.text for w in words]
+    """Per term: heard as typed, written in, suggested or not heard. ``words``: Words or upper-case texts."""
+    texts = [w if isinstance(w, str) else w.text for w in words]
     rows = []
     for term in terms:
         found = [m for m in matches if term.display in m["terms"]]
@@ -229,7 +322,18 @@ def _segments(words):
     return ranges if words else []
 
 
-def transcribe(wave, terms, model, boost: float) -> dict:
+def boosted_view(words, assisted) -> list:
+    """The glossary-boosted decode, each word marked where it differs from the standard one."""
+    diff = set()
+    sm = SequenceMatcher(a=[w.text for w in words], b=[w.text for w in assisted], autojunk=False)
+    for tag, _, _, j1, j2 in sm.get_opcodes():
+        if tag != "equal":
+            diff.update(range(j1, j2))
+    return [{"text": w.text.lower(), "start": round(w.start, 3), "end": round(w.end, 3), "diff": j in diff}
+            for j, w in enumerate(assisted)]
+
+
+def transcribe(wave, terms, model, boost: float, mode: str = "apply", aggressive: bool = False) -> dict:
     duration = len(wave) / SAMPLE_RATE
     t0 = time.perf_counter()
     scores = model.score(wave)
@@ -243,13 +347,15 @@ def transcribe(wave, terms, model, boost: float) -> dict:
     else:
         assisted = standard
     t2 = time.perf_counter()
-    matches = glossary_matches(standard, assisted, terms, lp, vocab, fs, duration) if terms else []
+    matches = glossary_matches(standard, assisted, terms, lp, vocab, fs, duration, mode,
+                               aggressive) if terms else []
 
+    risks, risk_model = word_risk(standard, lp, vocab, fs)
     words = []
-    for i, w in enumerate(standard):
-        flagged = w.confidence < LOW_CONFIDENCE
-        words.append({"i": i, **w.to_dict(), "text": w.text.lower(), "flagged": flagged,
-                      "alternatives": alternatives(w, lp, vocab, fs, terms) if flagged else []})
+    for i, (w, risk) in enumerate(zip(standard, risks)):
+        words.append({"i": i, **w.to_dict(), "text": w.text.lower(), "risk": risk,
+                      "flagged": risk >= FLAG_THRESHOLD,
+                      "alternatives": alternatives(w, lp, vocab, fs, terms) if risk >= MIN_FLAG_THRESHOLD else []})
     t3 = time.perf_counter()
 
     segments = [{"start": words[a]["start"], "end": words[b - 1]["end"], "first": a, "last": b}
@@ -261,6 +367,11 @@ def transcribe(wave, terms, model, boost: float) -> dict:
         "segments": segments,
         "glossary_matches": matches,
         "terms": term_status(terms, standard, matches),
+        "boosted": boosted_view(standard, assisted) if terms else [],
+        "mode": mode,
+        "aggressive": bool(aggressive),
+        "risk_model": risk_model,
+        "flag_threshold": FLAG_THRESHOLD,
         "timing": {
             "scoring_seconds": round(t1 - t0, 3),
             "decoding_seconds": round(t2 - t1, 3),

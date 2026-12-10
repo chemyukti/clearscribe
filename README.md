@@ -14,26 +14,26 @@ short_description: Glossary-assisted review for noisy interview transcripts
 ClearScribe is a noise-robust English speech-to-text project. It has two web apps that share one
 wav2vec 2.0 CTC scorer and one glossary-aware CTC beam-search decoder (`clearscribe/`):
 
-| | Glossary review app | Record and Learning app |
+| | Glossary review app | transcription app |
 |---|---|---|
 | Folder | `app.py`, `clearscribe/`, `templates/`, `static/` | `clearscribe_app/` |
 | Speech model | `facebook/wav2vec2-base-960h` (or your own finetuned model) | [`kumargulshan/wav2vec2-base-ls960-noise-robust`](https://huggingface.co/kumargulshan/wav2vec2-base-ls960-noise-robust) |
-| What it does | Upload an interview, decode it with and without a glossary, accept or reject each glossary suggestion | **Record mode**: glossary words integrated by the model's prediction, flagged-word review with replay, replace and delete, translated `.txt`/`.srt` export. **Learning mode**: pronunciation tutor |
+| What it does | Upload an interview, decode it with and without a glossary, accept or reject each glossary suggestion | Live or uploaded recordings; glossary words integrated by the model's prediction (or only suggested), aggressive spotting, word-error detector flags, optional LLM correction, review with replay, replace and delete, translated `.txt`/`.srt`/`.json` export |
 | Run | `python app.py` → http://127.0.0.1:5000 | `python -m clearscribe_app.app` → http://127.0.0.1:5001 |
 | Details | this file | [clearscribe_app/README.md](clearscribe_app/README.md) |
 
-**Live demo** of the Record and Learning app: https://huggingface.co/spaces/ChemYukti/clearscribe
+**Live demo** of the transcription app: https://huggingface.co/spaces/ChemYukti/clearscribe
 
 ### Quick start (both apps)
 
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python -m pytest                                        # 38 tests, no model download needed
+python -m pytest                                        # no model download needed
 
 python app.py                                           # Glossary review app, port 5000
-python -m clearscribe_app.download_models               # once: speech, voice and translation models
-python -m clearscribe_app.app                           # Record and Learning app, port 5001
+python -m clearscribe_app.download_models               # once: speech and translation models
+python -m clearscribe_app.app                           # transcription app, port 5001
 ```
 
 Tested with Python 3.12 and 3.13. Everything runs on a CPU; a GPU is used automatically when one is present.
@@ -45,7 +45,7 @@ app.py                     Glossary review app: Flask routes
 clearscribe/               shared core: audio loading, wav2vec 2.0 scoring, CTC beam search with
                            glossary boost, review queue, evaluation script
 templates/, static/        Glossary review app page and frontend
-clearscribe_app/           Record and Learning app (see its README)
+clearscribe_app/           transcription app (see its README)
   space/                   files for the Hugging Face Space (ZeroGPU, Gradio SDK)
   Dockerfile               container for CPU hosting
 tests/                     pytest suite for both apps
@@ -179,22 +179,27 @@ tests/                    pytest suite
 No model retraining, speaker identification or multilingual support. The glossary applies to one
 upload only and is not stored across recordings.
 
-## Record and Learning app
+## transcription app
 
 Full documentation: [clearscribe_app/README.md](clearscribe_app/README.md). In short:
 
+* **Live or uploaded audio.** With **● Live** the transcript grows while you speak (6–15 s
+  segments cut at pauses); a file can be uploaded instead, or one of two example recordings tried.
 * **Glossary (up to 20 words)** entered before recording or uploading. Each glossary word is shown
-  as a chip with × to remove it.
+  as a chip with × to remove it. Glossary words are either written in or only suggested, and
+  aggressive spotting also finds spelling variants, acronyms and words run together.
 * **Prediction-based integration.** For every stretch of the transcript that resembles a glossary
   word, the speech model scores the glossary spelling against what was heard on the same audio
   frames. Strong predictions are written into the transcript, weaker ones are left for review.
-* **Review.** Words the model was unsure of are flagged. Each can be replayed (±1 s), replaced by
+* **Review.** A word-error detector gives every word an error risk; risky words are flagged (red:
+  likely wrong, amber: check) at a sensitivity set with a slider. Each can be replayed (±1 s), replaced by
   one of the model's other readings, a look-alike glossary word or the user's own text, or deleted.
   Any transcript word can be clicked to replay, change or delete it, and every change can be undone.
   **Delete recording** clears the audio, transcript and review.
-* **Export** `.txt` or `.srt`, with an optional Hindi, French, German or Spanish translation that
-  keeps glossary names unchanged.
-* **Learning mode.** Practice sentences at three levels, an English voice to listen to, and a
-  per-word pronunciation score (0–100) after reading aloud.
+  A multi-word glossary change is reviewed word by word or as a whole term.
+* **Optional LLM correction** (Claude or OpenRouter): the flagged words, their options and the
+  glossary are sent (never audio); suggestions are shown in purple and can be undone.
+* **Export** `.txt`, `.srt` or `.json` and the recording, with an optional Hindi, French, German or
+  Spanish translation that keeps glossary names unchanged.
 
 Audio is processed in memory and never stored on the server.

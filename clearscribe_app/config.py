@@ -2,6 +2,7 @@
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 from clearscribe.config import GLOSSARY_BOOST, MAX_GLOSSARY_TERMS  # noqa: F401  (same glossary rules)
 
@@ -12,8 +13,11 @@ ASR_MODEL = os.environ.get("CLEARSCRIBE_APP_ASR_MODEL", "kumargulshan/wav2vec2-b
 # The ZeroGPU Space sets "cpu": there CUDA only exists inside GPU-scheduled functions.
 DEVICE = os.environ.get("CLEARSCRIBE_APP_DEVICE") or None
 
-# English voice for the tutor's "listen" button.
-ENGLISH_TTS_MODEL = os.environ.get("CLEARSCRIBE_APP_ENGLISH_TTS", "facebook/mms-tts-eng")
+# Word-error detector (risk.py) and the LibriSpeech 3-gram unigram table it reads. The table is
+# downloaded by download_models.py into the data folder.
+DATA_DIR = Path(os.environ.get("CLEARSCRIBE_APP_DATA_DIR") or Path.home() / ".cache" / "clearscribe")
+DETECTOR_FILE = Path(__file__).resolve().parent / "assets" / "error_detector.npz"
+UNIGRAM_FILE = Path(os.environ.get("CLEARSCRIBE_APP_UNIGRAMS") or DATA_DIR / "librispeech-3gram-unigrams.tsv")
 
 
 @dataclass(frozen=True)
@@ -49,8 +53,12 @@ if DEFAULT_LANGUAGE not in LANGUAGES:
 SEGMENT_PAUSE_SECONDS = float(os.environ.get("CLEARSCRIBE_APP_SEGMENT_PAUSE", 0.6))
 SEGMENT_MAX_WORDS = int(os.environ.get("CLEARSCRIBE_APP_SEGMENT_MAX_WORDS", 24))
 
-# Words whose confidence (least certain character) is below this are flagged for review.
-LOW_CONFIDENCE = float(os.environ.get("CLEARSCRIBE_APP_LOW_CONFIDENCE", 0.5))
+# Words whose error risk is at least this are flagged for review (the page has a slider, 0.1-0.9);
+# at least max(this, LIKELY_WRONG) they are shown as likely wrong. Replacement options are prepared
+# for every word at or above the slider's lowest setting.
+FLAG_THRESHOLD = float(os.environ.get("CLEARSCRIBE_APP_FLAG_THRESHOLD", 0.5))
+LIKELY_WRONG = 0.7
+MIN_FLAG_THRESHOLD = 0.1
 
 # Prediction = average per-frame agreement of the audio with a glossary word or replacement,
 # compared with what was heard (1.0 = at least as likely). See review.py.
@@ -62,6 +70,3 @@ REPLAY_PADDING_SECONDS = 1.0
 
 MAX_UPLOAD_MB = int(os.environ.get("CLEARSCRIBE_APP_MAX_UPLOAD_MB", 50))
 ALLOWED_EXTENSIONS = {".wav", ".flac", ".ogg", ".mp3"}
-
-# Synthesized clips are kept in memory for playback; the oldest are dropped first.
-MAX_CLIPS = 64
