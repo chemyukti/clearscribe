@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from clearscribe.decoder import Word, beam_decode
+from clearscribe.decoder import beam_decode
 from clearscribe.glossary import parse_glossary
 from conftest import FRAME_SECONDS, NEELADRI_FRAMES, VOCAB, FakeModel, frames_to_log_probs, spell
 from clearscribe_app.align import align_words, path_score
@@ -12,7 +12,6 @@ from clearscribe_app.app import create_app
 from clearscribe_app.review import alternatives, transcribe
 from clearscribe_app.speech import tidy
 from clearscribe_app.translate import Translator, shield, unshield
-from clearscribe_app.tutor import assess
 
 
 def wav_bytes(seconds=1.0):
@@ -27,16 +26,18 @@ class FakeTranslator:
         return [f"[{lang}] {t}" if t else "" for t in texts]
 
 
-class FakeSynthesizer:
-    def speak(self, text):
-        return np.sin(np.linspace(0, 100, 1600)).astype(np.float32) * 0.1, 16000
+class FakeCorrector:
+    enabled = False
+
+    def describe(self):
+        return "LLM correction: off"
 
 
 @pytest.fixture
 def client():
     model = FakeModel(NEELADRI_FRAMES)
     return create_app(asr_loader=lambda: model, translator=FakeTranslator(),
-                      synthesizer=FakeSynthesizer()).test_client()
+                      corrector=FakeCorrector()).test_client()
 
 
 # ---------- alignment ----------
@@ -124,50 +125,15 @@ def test_translate_endpoint(client):
     assert client.post("/api/translate", json={"lang": "hi", "texts": "a"}).status_code == 400
 
 
-# ---------- learning mode ----------
-def W(text, start, conf=0.95):
-    return Word(text, start, start + 0.2, conf)
-
-
-def test_assess_marks_each_word():
-    heard = [W("WHERE", 0), W("IS", 0.3, 0.3), W("TEE", 0.6), W("STATION", 0.9), W("PLEASE", 1.2)]
-    result = assess("Where is the railway station?", heard)
-    status = [(w["word"], w["status"]) for w in result["words"]]
-    assert status == [("Where", "correct"), ("is", "unclear"), ("the", "close"), ("railway", "missed"),
-                      ("station?", "correct")]
-    assert [x["text"] for x in result["extra"]] == ["please"]
-    assert 0 < result["score"] < 100
-    assert '"railway"' in result["feedback"]
-
-
-def test_assess_perfect_and_silent():
-    words = [W(t, i * 0.3) for i, t in enumerate(["THANK", "YOU", "VERY", "MUCH"])]
-    assert assess("Thank you very much.", words)["score"] == 100
-    silent = assess("Thank you very much.", [])
-    assert silent["score"] == 0 and "couldn't hear" in silent["feedback"]
-
-
-def test_practice_speak_and_clip(client):
-    res = client.post("/api/practice", content_type="multipart/form-data",
-                      data={"audio": (wav_bytes(), "p.wav"), "target": "We met near Neeladri Road.",
-                            "lang": "fr"})
-    data = res.get_json()
-    assert res.status_code == 200
-    assert [w["status"] for w in data["words"]][:3] == ["correct", "correct", "correct"]
-    assert data["meaning"] == "[fr] We met near Neeladri Road."
-
-    url = client.post("/api/speak", json={"text": "Hello"}).get_json()["url"]
-    clip = client.get(url)
-    assert clip.status_code == 200 and clip.mimetype == "audio/wav"
-    assert client.post("/api/speak", json={"text": ""}).status_code == 400
-    assert client.get("/api/clips/nope.wav").status_code == 404
-
-
 def test_pages(client):
     assert b"ClearScribe" in client.get("/").data
     cfg = client.get("/api/config").get_json()
     assert cfg["asr_model"] == "kumargulshan/wav2vec2-base-ls960-noise-robust"
-    assert cfg["max_terms"] == 20 and cfg["practice"]
+    assert cfg["max_terms"] == 20 and cfg["llm"]["enabled"] is False
+    assert cfg["min_flag_threshold"] == 0.1 and cfg["risk_model"] in ("detector", "confidence")
+    assert [e["file"] for e in cfg["examples"]] == ["librispeech_clean.flac", "librispeech_white_noise_5dB.flac"]
+    for path in ("/api/practice", "/api/speak"):
+        assert client.post(path).status_code == 404  # Learning mode is gone
 
 
 def test_shield_keeps_glossary_names():

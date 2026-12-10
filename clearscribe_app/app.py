@@ -1,43 +1,46 @@
-"""ClearScribe web app (Flask): record mode with glossary review, and an English pronunciation tutor.
+"""ClearScribe web app (Flask): live or uploaded recordings, glossary review, error flags, LLM help.
 
 Run:  python -m clearscribe_app.app    then open http://127.0.0.1:5001
 """
 
-import io
 import os
 import tempfile
-import threading
-import uuid
-from collections import OrderedDict
 from pathlib import Path
 
-from flask import Flask, abort, jsonify, render_template, request, send_file
+import numpy as np
+from flask import Flask, jsonify, render_template, request
 
 from clearscribe.audio import load_audio
 from clearscribe.glossary import GlossaryError, parse_glossary
 
 from . import config
+from . import risk
+from .live import LiveSession, LiveSessions
+from .llm import LLMCorrector, segments_from_transcript
 from .review import transcribe
-from .speech import recognize
-from .tutor import PRACTICE, assess
+
+EXAMPLES_DIR = Path(__file__).resolve().parent / "static" / "examples"
+EXAMPLES = [  # LibriSpeech test-clean (CC BY 4.0), as in the Group 9 app
+    {"file": "librispeech_clean.flac", "label": "Clean speech"},
+    {"file": "librispeech_white_noise_5dB.flac", "label": "Same speech, white noise at 5 dB"},
+]
+EXAMPLE_GLOSSARY = "Lady Vavasour, Talmash"
+LIVE_CHUNK_BYTES = 2 * 16000 * 30   # at most 30 s of 16-bit 16 kHz audio per request
 
 
-def create_app(asr_loader=None, translator=None, synthesizer=None) -> Flask:
-    """The three back ends are injectable for tests; by default they load the real models."""
+def create_app(asr_loader=None, translator=None, corrector=None) -> Flask:
+    """The back ends are injectable for tests; by default they load the real models."""
     if asr_loader is None:
         from .speech import get_asr_model as asr_loader
     if translator is None:
         from .translate import Translator
         translator = Translator()
-    if synthesizer is None:
-        from .tts import Synthesizer
-        synthesizer = Synthesizer()
+    if corrector is None:
+        corrector = LLMCorrector()
 
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = config.MAX_UPLOAD_MB * 1024 * 1024
-
-    clips = OrderedDict()  # clip id -> WAV bytes
-    clips_lock = threading.Lock()
+    live_sessions = LiveSessions()
 
     class BadRequest(Exception):
         pass
@@ -71,13 +74,28 @@ def create_app(asr_loader=None, translator=None, synthesizer=None) -> Flask:
     def payload():
         return (request.get_json(silent=True) if request.is_json else request.form) or {}
 
-    def language(data, allow_english=True):
+    def language(data):
         lang = data.get("lang", config.DEFAULT_LANGUAGE)
-        if lang == "en" and allow_english:
-            return None
         if lang not in config.LANGUAGES:
             raise BadRequest(f"Unsupported language {lang!r}.")
         return lang
+
+    def glossary_options(data):
+        try:
+            terms = parse_glossary(data.get("glossary", ""))
+        except GlossaryError as exc:
+            raise BadRequest(str(exc))
+        mode = data.get("mode", "apply")
+        if mode not in ("apply", "suggest"):
+            raise BadRequest("mode must be apply or suggest.")
+        aggressive = str(data.get("aggressive", "")).lower() in ("1", "true", "on", "yes")
+        return terms, mode, aggressive
+
+    def live_session(sid):
+        session = live_sessions.get(sid)
+        if session is None:
+            raise BadRequest("This live recording has ended or expired; start a new one.")
+        return session
 
     # ---------- pages ----------
     @app.get("/")
@@ -91,27 +109,94 @@ def create_app(asr_loader=None, translator=None, synthesizer=None) -> Flask:
             "languages": [lang.to_dict() for lang in config.LANGUAGES.values()],
             "default_language": config.DEFAULT_LANGUAGE,
             "max_terms": config.MAX_GLOSSARY_TERMS,
-            "practice": PRACTICE,
             "accept": ",".join(sorted(config.ALLOWED_EXTENSIONS)),
+            "flag_threshold": config.FLAG_THRESHOLD,
+            "likely_wrong": config.LIKELY_WRONG,
+            "min_flag_threshold": config.MIN_FLAG_THRESHOLD,
+            "risk_model": "detector" if risk.available() else "confidence",
+            "llm": {"enabled": corrector.enabled, "description": corrector.describe()},
+            "examples": [{**e, "url": f"/static/examples/{e['file']}"} for e in EXAMPLES
+                         if (EXAMPLES_DIR / e["file"]).is_file()],
+            "example_glossary": EXAMPLE_GLOSSARY,
         })
 
-    # ---------- record mode ----------
+    # ---------- uploaded recordings ----------
     @app.post("/api/transcribe")
     def api_transcribe():
         """Transcript with flagged words, replacement options and glossary suggestions."""
         data = payload()
-        try:
-            terms = parse_glossary(data.get("glossary", ""))
-        except GlossaryError as exc:
-            raise BadRequest(str(exc))
+        terms, mode, aggressive = glossary_options(data)
         wave = read_wave()
-        return jsonify(transcribe(wave, terms, asr_loader(), config.GLOSSARY_BOOST))
+        return jsonify(transcribe(wave, terms, asr_loader(), config.GLOSSARY_BOOST, mode, aggressive))
+
+    # ---------- live microphone ----------
+    @app.post("/api/live")
+    def api_live_start():
+        terms, mode, aggressive = glossary_options(payload())
+        try:
+            session = live_sessions.open(LiveSession(terms, mode, aggressive, config.GLOSSARY_BOOST))
+        except RuntimeError as exc:
+            raise BadRequest(str(exc))
+        return jsonify(session.result())
+
+    @app.post("/api/live/<sid>/audio")
+    def api_live_audio(sid):
+        """Raw 16-bit little-endian mono PCM at 16 kHz; ?final=1 transcribes the rest and ends it."""
+        session = live_session(sid)
+        body = request.get_data(cache=False)
+        if len(body) > LIVE_CHUNK_BYTES or len(body) % 2:
+            raise BadRequest("Send at most 30 s of 16-bit audio at a time.")
+        final = request.args.get("final") in ("1", "true")
+        with session.lock:
+            try:
+                session.add(np.frombuffer(body, dtype="<i2").astype(np.float32) / 32768.0)
+            except ValueError as exc:
+                raise BadRequest(str(exc))
+            session.process(asr_loader(), final=final, max_segments=2)
+            result = session.result()
+        if final:
+            live_sessions.close(sid)
+        return jsonify(result)
+
+    @app.delete("/api/live/<sid>")
+    def api_live_cancel(sid):
+        live_sessions.close(sid)
+        return jsonify({"closed": True})
+
+    # ---------- LLM correction ----------
+    @app.post("/api/llm")
+    def api_llm():
+        """Ask the LLM about the flagged words of the reviewed transcript (as the page now shows it)."""
+        if not corrector.enabled:
+            raise BadRequest("LLM correction is not configured on this server.")
+        data = request.get_json(silent=True) or {}
+        words, segments = data.get("words"), data.get("segments")
+        glossary = data.get("glossary") or []
+        if not isinstance(words, list) or not isinstance(segments, list) or len(words) > 20_000 \
+                or not all(isinstance(w, dict) for w in words) or not all(isinstance(s, dict) for s in segments):
+            raise BadRequest("words and segments must be lists.")
+        if not isinstance(glossary, list) or len(glossary) > config.MAX_GLOSSARY_TERMS \
+                or not all(isinstance(g, str) and len(g) <= 60 for g in glossary):
+            raise BadRequest("glossary must be a short list of terms.")
+        try:
+            threshold = min(max(float(data.get("threshold", config.FLAG_THRESHOLD)),
+                                config.MIN_FLAG_THRESHOLD), 0.9)
+            segs, where = segments_from_transcript(words, segments, threshold)
+        except (TypeError, ValueError, KeyError):
+            raise BadRequest("Bad transcript.")
+        fixes = corrector.correct(segs, glossary)
+        return jsonify({
+            "fixes": [{"i": where[(f["seg"], f["i"])], "old": f["old"].lower(), "new": f["new"].lower(),
+                       "source": f["source"]} for f in fixes],
+            "asked": sum(len(s["flags"]) for s in segs),
+            "status": corrector.describe(),
+        })
 
     @app.post("/api/translate")
     def api_translate():
-        """Translate English sentences (the reviewed transcript, a practice sentence)."""
+        """Translate the reviewed transcript's English sentences."""
         data = payload()
-        lang = language(data, allow_english=False)
+        lang = language(data)
         texts = data.get("texts")
         if not isinstance(texts, list) or not all(isinstance(t, str) for t in texts):
             raise BadRequest("texts must be a list of strings.")
@@ -123,53 +208,6 @@ def create_app(asr_loader=None, translator=None, synthesizer=None) -> Flask:
             raise BadRequest("keep must be a short list of glossary words.")
         return jsonify({"language": config.LANGUAGES[lang].to_dict(),
                         "translations": translator.translate(texts, lang, keep=keep)})
-
-    # ---------- learning mode ----------
-    @app.post("/api/speak")
-    def api_speak():
-        """English speech for the tutor's "listen" button."""
-        import soundfile as sf
-
-        text = str(payload().get("text", "")).strip()
-        if not text:
-            raise BadRequest("Nothing to speak.")
-        if len(text) > 300:
-            raise BadRequest("Listen to one sentence at a time.")
-        wave, rate = synthesizer.speak(text)
-        if wave.size == 0:
-            raise BadRequest("The voice cannot pronounce this text.")
-        buf = io.BytesIO()
-        sf.write(buf, wave, rate, format="WAV", subtype="PCM_16")
-        clip_id = uuid.uuid4().hex[:16]
-        with clips_lock:
-            clips[clip_id] = buf.getvalue()
-            while len(clips) > config.MAX_CLIPS:
-                clips.popitem(last=False)
-        return jsonify({"url": f"/api/clips/{clip_id}.wav"})
-
-    @app.get("/api/clips/<clip_id>.wav")
-    def api_clip(clip_id):
-        with clips_lock:
-            data = clips.get(clip_id)
-        if data is None:
-            abort(404, description="This audio has expired; press Listen again.")
-        return send_file(io.BytesIO(data), mimetype="audio/wav")
-
-    @app.post("/api/practice")
-    def api_practice():
-        data = payload()
-        lang = language(data)
-        target = str(data.get("target", "")).strip()
-        if not target:
-            raise BadRequest("Choose or type a sentence to practise.")
-        if len(target) > 300:
-            raise BadRequest("Practise one sentence at a time (up to 300 characters).")
-        wave = read_wave()
-        result = assess(target, recognize(wave, asr_loader()))
-        if lang:
-            result["meaning"] = translator.translate([target], lang)[0]
-            result["language"] = config.LANGUAGES[lang].to_dict()
-        return jsonify(result)
 
     return app
 

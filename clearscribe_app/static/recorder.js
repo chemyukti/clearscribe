@@ -1,6 +1,7 @@
 "use strict";
 
-// Microphone capture as 16 kHz mono 16-bit WAV, which the server reads without any extra codec.
+// Microphone capture as 16 kHz mono 16-bit audio: a WAV at the end, and pieces while recording
+// (for live transcription), which the server reads without any extra codec.
 class Recorder {
   static TARGET_RATE = 16000;
 
@@ -9,6 +10,9 @@ class Recorder {
     this.length = 0;
     this.rate = Recorder.TARGET_RATE;
     this.ctx = null;
+    this.fresh = [];            // chunks not yet handed out by take()
+    this.rest = new Float32Array(0);
+    this.phase = 0;             // fractional source position carried between take() calls
   }
 
   async start() {
@@ -23,6 +27,7 @@ class Recorder {
     this.node.onaudioprocess = (e) => {
       const data = new Float32Array(e.inputBuffer.getChannelData(0));
       this.chunks.push(data);
+      this.fresh.push(data);
       this.length += data.length;
       if (this.onlevel) {
         let sum = 0;
@@ -44,6 +49,31 @@ class Recorder {
     this.stream.getTracks().forEach((t) => t.stop());
     await this.ctx.close();
     this.ctx = null;
+  }
+
+  // The audio recorded since the last call, at 16 kHz, as 16-bit little-endian PCM (an ArrayBuffer).
+  take() {
+    const ratio = this.rate / Recorder.TARGET_RATE;
+    const total = this.rest.length + this.fresh.reduce((n, c) => n + c.length, 0);
+    const src = new Float32Array(total);
+    src.set(this.rest, 0);
+    let offset = this.rest.length;
+    for (const c of this.fresh) { src.set(c, offset); offset += c.length; }
+    this.fresh = [];
+    const n = Math.max(0, Math.floor((total - this.phase) / ratio));
+    const out = new DataView(new ArrayBuffer(n * 2));
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(this.phase + i * ratio), b = Math.min(total, Math.floor(this.phase + (i + 1) * ratio));
+      let sum = 0;
+      for (let j = a; j < b; j++) sum += src[j];
+      const x = Math.max(-1, Math.min(1, sum / Math.max(1, b - a)));
+      out.setInt16(i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+    }
+    const used = this.phase + n * ratio;
+    const whole = Math.floor(used);
+    this.phase = used - whole;
+    this.rest = src.slice(whole);
+    return out.buffer;
   }
 
   // Everything recorded so far, as a WAV Blob.

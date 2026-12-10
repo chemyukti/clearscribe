@@ -1,16 +1,13 @@
-"""English speech recognition with the noise-robust wav2vec 2.0 model.
+"""English speech recognition with the noise-robust wav2vec 2.0 model (loaded once per process).
 
-Reuses ClearScribe's chunked scoring and CTC beam decoder; the decoded words are then re-timed by
-forced alignment (see ``align.py``) so every word has an accurate timestamp and confidence.
+Decoding, alignment and review are in ``review.py``; ``tidy`` makes a segment read like a sentence.
 """
 
 import re
 import threading
 
 from clearscribe.asr import SpeechModel
-from clearscribe.decoder import beam_decode
 
-from .align import align_words
 from .config import ASR_MODEL, DEVICE
 
 _model = None
@@ -24,13 +21,6 @@ def get_asr_model() -> SpeechModel:
         if _model is None:
             _model = SpeechModel(ASR_MODEL, device=DEVICE)
         return _model
-
-
-def recognize(wave, model) -> list:
-    """Words (decoder ``Word`` objects, upper case) with timings and confidences."""
-    scores = model.score(wave)
-    words = beam_decode(scores.log_probs, scores.vocab, scores.frame_seconds).words
-    return align_words(words, scores.log_probs, scores.vocab, scores.frame_seconds)
 
 
 QUESTION_STARTS = {"what", "where", "when", "why", "who", "whom", "whose", "which", "how", "is", "are",
