@@ -171,7 +171,7 @@ because they dropped whole sentences.
 | Use | Model | Licence |
 |---|---|---|
 | Speech recognition | kumargulshan/wav2vec2-base-ls960-noise-robust | see model card |
-| Word-error detector | Group 9 HistGradientBoosting model; unigrams of the OpenSLR 11 LibriSpeech 3-gram LM | see the Group 9 project; LM: see openslr.org/11 |
+| Word-error detector | Group 9 HistGradientBoosting model; unigrams of the OpenSLR 11 LibriSpeech 3-gram LM | MIT (Group 9 project); LM: public domain (openslr.org/11) |
 | Translation | Helsinki-NLP/opus-mt-en-{hi,fr,de,es} | CC-BY 4.0 |
 
 The example recordings in `static/examples/` are from LibriSpeech test-clean (CC BY 4.0); the
