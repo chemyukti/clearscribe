@@ -118,7 +118,7 @@ def download_unigrams(dest=UNIGRAM_FILE, urls=LM_URLS) -> bool:
             with urllib.request.urlopen(url, timeout=60) as r, gzip.open(r, "rt", encoding="utf-8",
                                                                           errors="ignore") as f:
                 table = unigrams_from_arpa(f)
-        except OSError as exc:
+        except (OSError, EOFError) as exc:  # no network, blocked host, or a cut-off download
             print(f"  {url}: {exc}")
             continue
         if table:
