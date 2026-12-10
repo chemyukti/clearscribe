@@ -183,10 +183,13 @@ upload only and is not stored across recordings.
 
 Full documentation: [clearscribe_app/README.md](clearscribe_app/README.md). In short:
 
-* **Live or uploaded audio.** With **● Live** the transcript grows while you speak (6–15 s
+* **The page** has the layout of the Group 9 Gradio app: settings and audio on the left, the
+  highlighted transcript with replay and correction on the right, the review queue, final
+  transcript and export below.
+* **Live or uploaded audio.** With **🎙 Live** the transcript grows while you speak (6–15 s
   segments cut at pauses); a file can be uploaded instead, or one of two example recordings tried.
-* **Glossary (up to 20 words)** entered before recording or uploading. Each glossary word is shown
-  as a chip with × to remove it. Glossary words are either written in or only suggested, and
+* **Glossary (up to 20 words)** entered before recording or uploading. Each glossary word is listed
+  with × to remove it. Glossary words are either written in or only suggested, and
   aggressive spotting also finds spelling variants, acronyms and words run together.
 * **Prediction-based integration.** For every stretch of the transcript that resembles a glossary
   word, the speech model scores the glossary spelling against what was heard on the same audio

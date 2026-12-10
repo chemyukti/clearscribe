@@ -27,7 +27,8 @@ function clock(seconds, srt = false) {
   return `${m + h * 60}:${s.toFixed(1).padStart(4, "0")}`;
 }
 
-const pct = (p) => (p == null ? "" : `${Math.round(p * 100)}%`);
+const pct = (p) => (p == null ? "" : `${Math.round(p * 100)} %`);
+const up = (t) => (t || "").toUpperCase();
 
 function setStatus(node, text, isError = false) {
   node.textContent = text;
@@ -62,7 +63,8 @@ function replayer(player) {
     if (stopAt !== null && player.currentTime >= stopAt) { player.pause(); stopAt = null; }
   });
   player.addEventListener("pause", () => { stopAt = null; });
-  return (start, end, pad = 0.25) => {
+  return (start, end, pad = 1) => {
+    if (!player.src) return;
     player.currentTime = Math.max(0, start - pad);
     stopAt = end + pad;
     player.play().catch(() => {});
@@ -75,6 +77,13 @@ function sentence(text) {
   const question = /^(what|where|when|why|who|whom|whose|which|how|is|are|am|was|were|do|does|did|can|could|will|would|shall|should|may|might|have|has)\b/i;
   return text[0].toUpperCase() + text.slice(1) + (question.test(text) ? "?" : ".");
 }
+
+// Colours of the transcript highlights (the same as the Group 9 app).
+const LEGEND = [
+  ["likely wrong", "risk-high"], ["check", "risk-mid"], ["edited", "edited"], ["listening…", "listening"],
+  ["glossary applied", "g-applied"], ["glossary suggestion", "g-sugg"], ["glossary term", "g-term"],
+  ["LLM fix", "llm"], ["LLM suggestion", "llm-pending"], ["deleted", "deleted"],
+];
 
 // ---------- settings ----------
 function applyConfig() {
@@ -89,18 +98,22 @@ function applyConfig() {
     translations.clear();
     if (R) renderTranscript();
   });
-  const slider = $("#threshold");
-  slider.min = CONFIG.min_flag_threshold;
-  slider.value = threshold = CONFIG.flag_threshold;
-  showThreshold();
-  $("#llm-option").hidden = !CONFIG.llm.enabled;
-  $("#llm-description").textContent = CONFIG.llm.enabled ? `(${CONFIG.llm.description.replace(/^LLM correction: /, "")})` : "";
+  for (const node of [$("#threshold"), $("#threshold-num")]) node.min = CONFIG.min_flag_threshold;
+  $("#threshold-min").textContent = CONFIG.min_flag_threshold;
+  setThreshold(CONFIG.flag_threshold);
+  $("#use-llm").disabled = !CONFIG.llm.enabled;
+  $("#use-llm").parentElement.classList.toggle("off", !CONFIG.llm.enabled);
+  $("#llm-description").textContent = CONFIG.llm.enabled
+    ? CONFIG.llm.description.replace(/^LLM correction: /, "")
+    : "Off on this server: no LLM provider or key is set.";
+  $("#legend").replaceChildren(...LEGEND.map(([label, cls]) => el("span", { class: `chip ${cls}`, text: label })));
   if (CONFIG.examples.length) {
     $("#examples").hidden = false;
-    $("#examples").replaceChildren("Try an example (LibriSpeech, CC BY 4.0): ", ...CONFIG.examples.flatMap((e, k) => [
-      k ? " · " : null,
-      el("button", { type: "button", class: "small secondary", text: e.label, onclick: () => loadExample(e) }),
-    ]).filter(Boolean));
+    $("#examples").replaceChildren(
+      el("span", { class: "label", text: `Examples (LibriSpeech, CC BY 4.0). Try the glossary: ${CONFIG.example_glossary}` }),
+      el("div", { class: "ex-list" }, CONFIG.examples.map((e) => el("button", {
+        type: "button", class: "example", text: e.label, onclick: () => loadExample(e),
+      }))));
   }
 }
 
@@ -123,7 +136,11 @@ const translations = new Map();     // English sentence -> translation (for the 
 const recReplay = replayer($("#rec-player"));
 let threshold = 0.5;                // flag sensitivity (error risk at which a word is flagged)
 let recording = null;               // {blob, name} of the audio behind the transcript
+let upload = null;                  // {blob, name} in the upload slot, waiting for "Transcribe"
 let live = null;                    // the live recording in progress
+let llmAsked = false;               // the LLM has seen this transcript
+let exported = false;               // the downloads list is shown (and kept up to date)
+let sel = null;                     // {kind: "word", i} | {kind: "match", id} | {kind: "group", gid}
 
 // Glossary words as typed, one per line (commas and semicolons also separate), without repeats.
 function glossaryTerms() {
@@ -138,62 +155,95 @@ function glossaryTerms() {
 
 function showGlossary() {
   const terms = glossaryTerms();
-  $("#term-count").textContent = terms.length;
-  $("#term-count").parentElement.classList.toggle("error", terms.length > CONFIG.max_terms);
-  $("#glossary-chips").replaceChildren(...terms.map((t) => el("span", { class: "chip gterm" }, [
-    t,
-    el("button", {
-      type: "button", class: "x", title: `Delete “${t}” from the glossary`, "aria-label": `Delete ${t}`, text: "×",
-      onclick: () => {
-        $("#glossary").value = glossaryTerms().filter((x) => x !== t).join("\n");
-        showGlossary();
-      },
-    }),
-  ])));
+  const info = $("#glossary-info");
+  info.classList.toggle("error", terms.length > CONFIG.max_terms);
+  if (!terms.length) { info.textContent = "No glossary: standard transcription."; return; }
+  info.replaceChildren(
+    el("b", { text: terms.length > CONFIG.max_terms
+      ? `Too many terms: ${terms.length}/${CONFIG.max_terms}. Remove some:`
+      : `${terms.length}/${CONFIG.max_terms} terms ready:` }), " ",
+    ...terms.flatMap((t, k) => [k ? " " : null, el("code", { class: "gterm" }, [
+      t,
+      el("button", {
+        type: "button", class: "x", title: `Delete “${t}” from the glossary`, "aria-label": `Delete ${t}`, text: "×",
+        onclick: () => {
+          $("#glossary").value = glossaryTerms().filter((x) => x !== t).join("\n");
+          showGlossary();
+        },
+      }),
+    ])]).filter((x) => x != null));
 }
 
 $("#glossary").addEventListener("input", showGlossary);
 
-function showThreshold() {
-  $("#threshold-value").textContent = `flag words with an error risk of ${pct(threshold)} or more`;
+function setThreshold(value) {
+  const v = Math.min(0.9, Math.max(Number(CONFIG.min_flag_threshold), Number(value)));
+  if (Number.isNaN(v)) return;
+  threshold = v;
+  $("#threshold").value = v;
+  $("#threshold-num").value = v;
+  if (R) renderAll();
 }
 
-$("#threshold").addEventListener("input", (e) => {
-  threshold = Number(e.target.value);
-  showThreshold();
-  if (R) renderAll();
-});
+$("#threshold").addEventListener("input", (e) => setThreshold(e.target.value));
+$("#threshold-num").addEventListener("change", (e) => setThreshold(e.target.value));
+$("#threshold-reset").addEventListener("click", () => setThreshold(CONFIG.flag_threshold));
+
+// ---------- tabs ----------
+document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => {
+  if (live) return;
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t === tab));
+  $("#tab-live").hidden = tab.dataset.tab !== "live";
+  $("#tab-upload").hidden = tab.dataset.tab !== "upload";
+}));
 
 function busy(on) {
   $("#rec-file").disabled = on;
+  $("#run").disabled = on;
   document.querySelectorAll("#examples button").forEach((b) => { b.disabled = on; });
+  document.querySelectorAll(".tab").forEach((b) => { b.disabled = on; });
 }
 
 function clearReview() {
   matchState.clear();
   choice.clear();
   llmFix.clear();
-  selected = null;
-  $("#word-bar").hidden = true;
-  $("#llm-status").textContent = "";
+  sel = null;
+  llmAsked = false;
+  $("#llm-status").replaceChildren();
 }
 
 function showResult(data) {
   R = data;
   R.glossary_matches.forEach((m) => { if (!matchState.has(m.id)) matchState.set(m.id, m.status); });
-  $("#rec-result").hidden = false;
   renderAll();
+}
+
+function revoke(node, attr) {
+  if ((node[attr] || "").startsWith("blob:")) URL.revokeObjectURL(node[attr]);
 }
 
 function setRecording(blob, name) {
   recording = { blob, name };
   const player = $("#rec-player");
-  if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
+  revoke(player, "src");
   player.src = URL.createObjectURL(blob);
-  const link = $("#rec-wav");
-  if (link.href.startsWith("blob:")) URL.revokeObjectURL(link.href);
-  link.href = URL.createObjectURL(blob);
-  link.download = name;
+}
+
+function clearPlayer(player) {
+  player.pause();
+  revoke(player, "src");
+  player.removeAttribute("src");
+  player.load();
+}
+
+// Put an audio file in the upload slot (the "Transcribe" button sends it).
+function setUpload(blob, name) {
+  upload = blob ? { blob, name } : null;
+  const player = $("#upload-player");
+  clearPlayer(player);
+  player.hidden = !upload;
+  if (upload) player.src = URL.createObjectURL(blob);
 }
 
 async function transcribeAudio(blob, name) {
@@ -207,10 +257,15 @@ async function transcribeAudio(blob, name) {
     fd.append("audio", blob, name);
     const data = await api("/api/transcribe", fd);
     clearReview();
+    translations.clear();
     setRecording(blob, name);
     showResult(data);
-    setStatus(status, R.words.length ? "" : "No speech was found in this recording.");
-    if ($("#use-llm").checked && R.words.length) await runLLM();
+    if (!R.words.length) setStatus(status, "No speech was found in this recording.");
+    else if ($("#use-llm").checked) {
+      setStatus(status, "Transcript ready; waiting for the LLM…");
+      await runLLM();
+      setStatus(status, "Done. Click any word to replay and edit it.");
+    } else setStatus(status, "Done. Click any word to replay and edit it.");
   } catch (err) {
     setStatus(status, err.message, true);
   } finally {
@@ -218,6 +273,16 @@ async function transcribeAudio(blob, name) {
     busy(false);
   }
 }
+
+$("#run").addEventListener("click", () => {
+  if (upload) transcribeAudio(upload.blob, upload.name);
+  else setStatus($("#rec-status"), "Choose an audio file (or an example) first.", true);
+});
+
+$("#rec-file").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  setUpload(file || null, file ? file.name : null);
+});
 
 async function loadExample(example) {
   if (!$("#glossary").value.trim()) {
@@ -227,34 +292,28 @@ async function loadExample(example) {
   try {
     const res = await fetch(example.url);
     if (!res.ok) throw new Error(`The server answered ${res.status}.`);
-    await transcribeAudio(await res.blob(), example.file);
+    const blob = await res.blob();
+    $("#rec-file").value = "";
+    setUpload(blob, example.file);
+    await transcribeAudio(blob, example.file);
   } catch (err) {
     setStatus($("#rec-status"), `Could not load the example (${err.message}).`, true);
   }
 }
 
 $("#rec-delete").addEventListener("click", () => {
-  if (!R || !confirm("Delete this recording, its transcript and your review changes?")) return;
+  if ((!R && !upload) || !confirm("Delete this recording, its transcript and your review changes?")) return;
   if (live) stopLive(true);
   R = null;
   recording = null;
+  exported = false;
   clearReview();
   translations.clear();
-  const player = $("#rec-player");
-  player.pause();
-  if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
-  player.removeAttribute("src");
-  player.load();
+  clearPlayer($("#rec-player"));
   $("#rec-file").value = "";
-  $("#rec-segments").replaceChildren();
-  $("#review").replaceChildren();
-  $("#rec-result").hidden = true;
+  setUpload(null);
+  renderAll();
   setStatus($("#rec-status"), "Recording deleted. The server keeps no copy of your audio.");
-});
-
-$("#rec-file").addEventListener("change", (e) => {
-  const file = e.target.files[0];
-  if (file) transcribeAudio(file, file.name);
 });
 
 // ---------- live microphone ----------
@@ -301,20 +360,16 @@ async function startLive() {
   clearReview();
   translations.clear();
   recording = null;
-  const player = $("#rec-player");
-  player.pause();
-  if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
-  player.removeAttribute("src");
-  player.load();
+  clearPlayer($("#rec-player"));
   live = { rec, sid: data.live.id, busy: false, cancelled: false };
   live.timer = setInterval(liveTick, 1000);
   live.clock = setInterval(() => { $("#rec-clock").textContent = `Recording ${clock(rec.seconds)}`; }, 200);
   const button = $("#rec-mic");
-  button.textContent = "■ Stop";
+  button.replaceChildren(el("span", { class: "square" }), " Stop");
   button.classList.add("recording");
   busy(true);
   showResult(data);
-  setStatus(status, "Listening… the transcript grows while you speak.");
+  setStatus(status, "Recording… finished sentences appear after each pause.");
 }
 
 async function stopLive(cancel = false) {
@@ -324,7 +379,7 @@ async function stopLive(cancel = false) {
   clearInterval(session.clock);
   session.cancelled = cancel;
   const button = $("#rec-mic");
-  button.textContent = "● Live";
+  button.replaceChildren(el("span", { class: "dot" }), " Record");
   button.classList.remove("recording");
   $("#rec-clock").textContent = "";
   await session.rec.stop();
@@ -340,10 +395,16 @@ async function stopLive(cancel = false) {
     while (session.busy) await new Promise((r) => setTimeout(r, 100));
     await liveSend(true);
     setRecording(session.rec.wav(), "recording.wav");
-    setStatus($("#rec-status"), R && R.words.length ? "" : "No speech was found in this recording.");
     live = null;
     renderAll();
-    if ($("#use-llm").checked && R.words.length) await runLLM();
+    if (!R || !R.words.length) setStatus($("#rec-status"), "No speech was found in this recording.");
+    else {
+      if ($("#use-llm").checked) {
+        setStatus($("#rec-status"), "Transcript ready; waiting for the LLM…");
+        await runLLM();
+      }
+      setStatus($("#rec-status"), "Recording finished. Click any word to replay and edit it.");
+    }
   } catch (err) {
     setStatus($("#rec-status"), err.message, true);
   } finally {
@@ -358,6 +419,7 @@ $("#rec-mic").addEventListener("click", () => (live ? stopLive() : startLive()))
 // ---------- review state ----------
 const applied = (m) => ["integrated", "accepted"].includes(matchState.get(m.id));
 const deleted = (m) => matchState.get(m.id) === "deleted";
+const pending = (m) => matchState.get(m.id) === "pending";
 // Words hidden behind a glossary match that is written in, or deleted.
 const covers = (m) => applied(m) || deleted(m);
 const flagged = (w) => w.risk >= threshold;
@@ -367,14 +429,12 @@ const likelyWrong = (w) => w.risk >= Math.max(threshold, CONFIG.likely_wrong);
 const isDeleted = (w) => choice.get(w.i) === "";
 const llmApplied = (w) => llmFix.has(w.i) && llmFix.get(w.i).status === "applied" && choice.get(w.i) === llmFix.get(w.i).text;
 const llmPending = (w) => llmFix.has(w.i) && llmFix.get(w.i).status === "pending" && !choice.has(w.i);
-let selected = null;                // word index picked in the transcript (for the word bar)
 
 // Change a word (null: back to what was heard); an LLM suggestion for it is then used or set aside.
 function setWord(w, text) {
   if (text === null || text === w.text) choice.delete(w.i); else choice.set(w.i, text);
   const fix = llmFix.get(w.i);
   if (fix) fix.status = choice.has(w.i) && choice.get(w.i) === fix.text ? "applied" : "rejected";
-  renderAll();
 }
 
 function coveredWords() {
@@ -382,6 +442,39 @@ function coveredWords() {
   R.glossary_matches.filter(covers).forEach((m) => { for (let k = m.a_start; k < m.a_end; k++) covered.add(k); });
   return covered;
 }
+
+// Word index -> the pending glossary match whose heard words it is.
+function pendingWords() {
+  const out = new Map();
+  R.glossary_matches.filter(pending).forEach((m) => { for (let k = m.a_start; k < m.a_end; k++) out.set(k, m); });
+  return out;
+}
+
+// Words that already spell a glossary term (the term was heard as it is).
+function termWords() {
+  const out = new Set();
+  const shown = R.words.map((w) => (choice.get(w.i) ?? w.text).toLowerCase());
+  for (const term of R.glossary || []) {
+    const parts = term.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!parts.length) continue;
+    for (let i = 0; i + parts.length <= shown.length; i++) {
+      if (parts.every((p, k) => shown[i + k] === p)) for (let k = 0; k < parts.length; k++) out.add(i + k);
+    }
+  }
+  return out;
+}
+
+const matchById = (id) => R.glossary_matches.find((m) => m.id === id);
+const groupParts = (gid) => R.glossary_matches.filter((m) => m.group === gid);
+// The glossary matches a selection stands for (none for a word).
+function selMatches() {
+  if (!sel || !R) return [];
+  if (sel.kind === "match") return [matchById(sel.id)].filter(Boolean);
+  if (sel.kind === "group") return groupParts(sel.gid);
+  return [];
+}
+const selWord = () => (sel && sel.kind === "word" && R ? R.words[sel.i] : null);
+const selectMatch = (m) => (m.group ? { kind: "group", gid: m.group } : { kind: "match", id: m.id });
 
 // The transcript as pieces (plain words and glossary matches, in word order) for one segment.
 function pieces(first, last) {
@@ -405,106 +498,119 @@ function segmentText(seg) {
   }).filter(Boolean).join(" "));
 }
 
-function wordNode(w) {
+// The standard decode as heard (no glossary, no edits), one sentence per segment.
+const standardText = () => R.segments.map((s) =>
+  sentence(R.words.slice(s.first, s.last).map((w) => w.text).join(" "))).filter(Boolean);
+
+function isSelected(kind, key) {
+  if (!sel) return false;
+  if (kind === "word") return sel.kind === "word" && sel.i === key;
+  const m = key;
+  return (sel.kind === "match" && sel.id === m.id) || (sel.kind === "group" && sel.gid === m.group);
+}
+
+function pick(next, start, end) {
+  sel = next;
+  recReplay(start, end);
+  renderAll();
+  const box = $("#edit");
+  const w = selWord();
+  box.value = w ? (isDeleted(w) ? "" : up(choice.get(w.i) ?? w.text)) : "";
+}
+
+function wordNode(w, gsugg, gterm) {
   const changed = choice.has(w.i);
   const gone = isDeleted(w);
   const replaced = changed && !gone;
   const fix = llmFix.get(w.i);
-  let cls = "w";
+  let cls = "tok";
   if (gone) cls += " deleted";
   else if (llmApplied(w)) cls += " llm";
-  else if (replaced) cls += " replaced";
+  else if (replaced) cls += " edited";
   else if (llmPending(w)) cls += " llm-pending";
+  else if (gsugg) cls += " g-sugg";
   else if (flagged(w)) cls += likelyWrong(w) ? " risk-high" : " risk-mid";
-  if (selected === w.i) cls += " selected";
+  else if (gterm) cls += " g-term";
+  const useMatch = gsugg && !changed && !llmPending(w);
+  if (useMatch ? isSelected("match", gsugg) : isSelected("word", w.i)) cls += " selected";
   const title = gone ? "deleted · click to restore or replay"
     : llmApplied(w) ? `LLM fix (${fix.source}) · heard “${w.text}”`
-    : replaced ? `heard “${w.text}”`
+    : replaced ? `edited · heard “${w.text}”`
     : llmPending(w) ? `the LLM suggests “${fix.text || "(delete)"}” · error risk ${pct(w.risk)}`
+    : useMatch ? `glossary suggestion “${gsugg.suggested_text}” · model ${pct(gsugg.prediction)}`
     : `error risk ${pct(w.risk)} · confidence ${pct(w.confidence)}`;
   return el("span", {
-    class: cls, title, text: replaced ? choice.get(w.i) : w.text,
-    onclick: () => { selected = w.i; recReplay(w.start, w.end); renderTranscript(); },
+    class: cls, title, text: up(replaced ? choice.get(w.i) : w.text), "data-i": w.i,
+    onclick: () => (useMatch ? pick(selectMatch(gsugg), gsugg.start, gsugg.end) : pick({ kind: "word", i: w.i }, w.start, w.end)),
   });
-}
-
-// The bar under the legend for the word last clicked in the transcript.
-function renderWordBar() {
-  const bar = $("#word-bar");
-  const w = selected == null ? null : R.words[selected];
-  if (!w) { bar.hidden = true; return; }
-  const gone = isDeleted(w);
-  const now = gone ? "(deleted)" : choice.get(w.i) ?? w.text;
-  const set = (text) => setWord(w, text);
-  const input = el("input", { type: "text", placeholder: "change to…", "aria-label": `Change ${w.text}` });
-  bar.hidden = false;
-  bar.replaceChildren(...[
-    el("span", { class: "muted", text: `${clock(w.start)} · risk ${pct(w.risk)} · ` }),
-    el("strong", { text: `“${now}”` }),
-    w.text !== now && !gone ? el("span", { class: "muted", text: ` (heard “${w.text}”)` }) : null,
-    el("button", { class: "small secondary", type: "button", text: "▶ Replay", onclick: () => recReplay(w.start, w.end, 0.6) }),
-    gone
-      ? el("button", { class: "small secondary", type: "button", text: "↺ Restore", onclick: () => set(null) })
-      : el("button", { class: "small danger", type: "button", text: "🗑 Delete word", onclick: () => set("") }),
-    el("form", { class: "custom", onsubmit: (e) => { e.preventDefault(); const t = input.value.trim(); if (t) set(t); } },
-      [input, el("button", { class: "small secondary", type: "submit", text: "Use" })]),
-    choice.has(w.i) && !gone ? el("button", { class: "small secondary", type: "button", text: "Undo change", onclick: () => set(null) }) : null,
-    el("button", { class: "small secondary close", type: "button", text: "✕", title: "Close", onclick: () => { selected = null; renderTranscript(); } }),
-  ].filter(Boolean));
 }
 
 function matchNode(m) {
   const state = matchState.get(m.id);
+  const selected = isSelected("match", m) ? " selected" : "";
+  const onclick = () => pick(selectMatch(m), m.start, m.end);
   if (state === "deleted") {
-    return el("span", {
-      class: "w deleted", title: "deleted · restore it in the Review list",
-      text: m.standard_text || m.suggested_text, onclick: () => recReplay(m.start, m.end),
-    });
+    return el("span", { class: `tok deleted${selected}`, title: "deleted · click to select, then Revert / undo",
+      text: up(m.standard_text || m.suggested_text), onclick });
   }
-  if (!applied(m)) {
-    // the heard words stay; pending matches are highlighted so they can be found
-    if (state !== "pending") return null;
+  if (applied(m)) {
+    return el("span", { class: `tok g-applied${selected}`,
+      title: `glossary · model ${pct(m.prediction)} · heard “${m.standard_text || "(nothing)"}”`,
+      text: up(m.suggested_text), onclick });
   }
-  return el("span", {
-    class: `g ${state}`, title: `glossary · predicted ${pct(m.prediction)} · heard “${m.standard_text}”`,
-    text: applied(m) ? m.suggested_text : `[${m.suggested_text}?]`,
-    onclick: () => recReplay(m.start, m.end),
-  });
+  // a pending match with nothing heard: show the suggestion itself, else its heard words are coloured
+  if (state === "pending" && m.a_end === m.a_start) {
+    return el("span", { class: `tok g-sugg${selected}`, title: `glossary suggestion · model ${pct(m.prediction)}`,
+      text: `[${up(m.suggested_text)}?]`, onclick });
+  }
+  return null;
 }
 
 function renderTranscript() {
-  if (!R) return;
+  const box = $("#transcript");
+  if (!R) {
+    box.replaceChildren(el("p", { class: "empty", text: "Record or upload audio to see the transcript here." }));
+    $("#final").value = "";
+    $("#translation-block").hidden = true;
+    renderSelection();
+    return;
+  }
   const lang = language();
-  $("#rec-lang-head").textContent = lang ? lang.name : "";
-  const rows = R.segments.map((seg) => {
+  const gsugg = pendingWords();
+  const gterm = termWords();
+  const lines = R.segments.map((seg) => {
     const nodes = [];
     for (const p of pieces(seg.first, seg.last)) {
-      const n = p.kind === "word" ? wordNode(p.w) : matchNode(p.m);
-      if (n) nodes.push(nodes.length ? " " : null, n);
+      const n = p.kind === "word" ? wordNode(p.w, gsugg.get(p.w.i), gterm.has(p.w.i)) : matchNode(p.m);
+      if (n) nodes.push(" ", n);
     }
-    const text = segmentText(seg);
-    const tr = el("td", { class: "tr", dir: lang && lang.rtl ? "rtl" : "ltr", lang: lang ? lang.code : null });
-    if (lang) {
-      if (translations.has(text)) tr.textContent = translations.get(text);
-      else if (!live) tr.classList.add("loading");
-    }
-    seg.text = text;
-    return el("tr", {}, [
-      el("td", {}, el("button", { class: "time", text: clock(seg.start), onclick: () => recReplay(seg.start, seg.end) })),
-      el("td", { class: "en" }, nodes),
-      tr,
+    seg.text = segmentText(seg);
+    return el("div", { class: "seg" }, [
+      el("button", { type: "button", class: "time", text: clock(seg.start), title: "Replay this sentence",
+        onclick: () => recReplay(seg.start, seg.end, 0.2) }),
+      ...nodes,
     ]);
   });
   if (live && R.live && R.live.partial) {
-    rows.push(el("tr", { class: "partial" }, [
-      el("td", { class: "muted", text: clock(R.live.transcribed) }),
-      el("td", { class: "en" }, [el("span", { class: "muted", text: "listening… " }), R.live.partial]),
-      el("td"),
+    lines.push(el("div", { class: "seg" }, [
+      el("span", { class: "time muted", text: clock(R.live.transcribed) }), " ",
+      el("span", { class: "tok listening", text: up(R.live.partial) }),
     ]));
   }
-  $("#rec-segments").replaceChildren(...rows);
-  renderWordBar();
-  updateDownloads();
+  box.replaceChildren(...(lines.length ? lines
+    : [el("p", { class: "empty", text: live ? "Listening…" : "No speech was found." })]));
+  $("#final").value = R.segments.map((s) => s.text).filter(Boolean).join("\n");
+  $("#translation-block").hidden = !lang;
+  if (lang) {
+    $("#translation-title").textContent = `Translation (${lang.name})`;
+    const tr = $("#final-tr");
+    tr.dir = lang.rtl ? "rtl" : "ltr";
+    tr.lang = lang.code;
+    tr.value = R.segments.filter((s) => s.text)
+      .map((s) => (translations.has(s.text) ? translations.get(s.text) : "translating…")).join("\n");
+  }
+  renderSelection();
+  if (exported) updateDownloads();
   if (!live) translateMissing();
 }
 
@@ -520,11 +626,255 @@ async function translateMissing() {
     if (language() === lang) todo.forEach((t, k) => translations.set(t, data.translations[k]));
   } catch (err) {
     setStatus($("#rec-status"), `Translation failed: ${err.message}`, true);
+    translating = false;
+    return;
   }
   translating = false;
   renderTranscript();
 }
 
+// ---------- the selected word or glossary term ----------
+function renderSelection() {
+  const info = $("#sel-info");
+  const alts = $("#alternatives");
+  alts.replaceChildren();
+  const w = selWord();
+  const ms = selMatches();
+  if (!R || (!w && !ms.length)) {
+    info.textContent = R ? "Click a word in the transcript or a row in the review queue to select it." : "";
+    return;
+  }
+  if (w) {
+    const gone = isDeleted(w);
+    const now = gone ? "(deleted)" : choice.get(w.i) ?? w.text;
+    const fix = llmFix.get(w.i);
+    info.replaceChildren(
+      el("b", { text: `“${up(now)}”` }),
+      ` at ${clock(w.start)} · error risk ${pct(w.risk)} · confidence ${pct(w.confidence)}`,
+      now !== w.text ? ` · heard “${up(w.text)}”` : "",
+      fix ? ` · LLM (${fix.source}): “${up(fix.text) || "(delete)"}”, ${fix.status}` : "");
+    const options = [];
+    if (fix && fix.text) options.push({ text: fix.text, cls: "llm", note: "LLM" });
+    for (const a of w.alternatives || []) {
+      if (!options.some((o) => o.text.toLowerCase() === a.text.toLowerCase())) {
+        options.push({ text: a.text, cls: a.source, note: pct(a.prediction) });
+      }
+    }
+    alts.replaceChildren(...options.map((o) => el("button", {
+      type: "button", class: `option ${o.cls}${choice.get(w.i) === o.text ? " on" : ""}`,
+      title: o.cls === "llm" ? "suggested by the LLM" : o.cls === "glossary" ? "from your glossary" : "the model's other reading",
+      onclick: () => { $("#edit").value = up(o.text); doReplace(o.text); },
+    }, [up(o.text), el("small", { text: ` ${o.note}` })])));
+    return;
+  }
+  const first = ms[0], lastM = ms[ms.length - 1];
+  const [heard, term] = sel.kind === "group" ? first.group_text : [first.standard_text, first.suggested_text];
+  const states = [...new Set(ms.map((m) => statusLabel(matchState.get(m.id))))].join(" / ");
+  info.replaceChildren(
+    el("b", { text: `Glossary term “${term}”` }),
+    ` at ${clock(first.start)}–${clock(lastM.end)} · heard “${up(heard) || "(nothing)"}” · model ${pct(first.prediction)}`,
+    first.kind === "spot" ? " · spotted" : "", ` · ${states}. Accept or Reject it below, or type a correction.`);
+}
+
+const statusLabel = (s) => ({ integrated: "applied", accepted: "applied", pending: "pending",
+  rejected: "rejected", deleted: "deleted" }[s] || s);
+
+function hint(text) { setStatus($("#rec-status"), text); }
+const HINT_SELECT = "Click a word in the transcript or a row in the review queue first.";
+const HINT_NOTHING = "This word has no glossary / LLM suggestion to accept or reject. To correct it, type the " +
+  "right word in the box and press Replace (or press Delete).";
+
+function doReplace(text = $("#edit").value.trim()) {
+  const w = selWord();
+  const ms = selMatches();
+  if (!w && !ms.length) return hint(HINT_SELECT);
+  // the box shows words in capitals, as the transcript does: typed capitals are stored in lower case
+  if (text === text.toUpperCase()) text = text.toLowerCase();
+  if (w) {
+    if (!text) setWord(w, "");
+    else setWord(w, text.toLowerCase() === w.text.toLowerCase() ? null : text);
+  } else {
+    const a = Math.min(...ms.map((m) => m.a_start)), b = Math.max(...ms.map((m) => m.a_end));
+    if (b <= a) return hint("Nothing was heard here: Accept or Reject the suggestion instead.");
+    ms.forEach((m) => matchState.set(m.id, "rejected"));
+    for (let k = a; k < b; k++) setWord(R.words[k], k === a ? (text || "") : "");
+    sel = { kind: "word", i: a };
+  }
+  renderAll();
+}
+
+function doDelete() {
+  const w = selWord();
+  const ms = selMatches();
+  if (!w && !ms.length) return hint(HINT_SELECT);
+  if (w) setWord(w, "");
+  else ms.forEach((m) => matchState.set(m.id, "deleted"));
+  $("#edit").value = "";
+  renderAll();
+}
+
+function doRevert() {
+  const w = selWord();
+  const ms = selMatches();
+  if (!w && !ms.length) return hint(HINT_SELECT);
+  if (w) {
+    choice.delete(w.i);
+    if (llmFix.has(w.i)) llmFix.get(w.i).status = "pending";
+    $("#edit").value = up(w.text);
+  } else {
+    for (const m of ms) {
+      const state = matchState.get(m.id);
+      matchState.set(m.id, state !== m.status ? m.status : "pending");
+      for (let k = m.a_start; k < m.a_end; k++) choice.delete(k);
+    }
+  }
+  renderAll();
+}
+
+function doAccept(ok) {
+  const w = selWord();
+  const ms = selMatches();
+  if (!w && !ms.length) return hint(HINT_SELECT);
+  if (ms.length) ms.forEach((m) => matchState.set(m.id, ok ? "accepted" : "rejected"));
+  else {
+    const fix = llmFix.get(w.i);
+    if (!fix) return hint(HINT_NOTHING);
+    if (ok) setWord(w, fix.text);
+    else {
+      if (choice.get(w.i) === fix.text) choice.delete(w.i);
+      fix.status = "rejected";
+    }
+  }
+  renderAll();
+}
+
+$("#b-rep").addEventListener("click", () => doReplace());
+$("#b-del").addEventListener("click", doDelete);
+$("#b-rev").addEventListener("click", doRevert);
+$("#b-acc").addEventListener("click", () => doAccept(true));
+$("#b-rej").addEventListener("click", () => doAccept(false));
+$("#edit").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doReplace(); } });
+
+// ---------- review queue ----------
+function queueRows() {
+  const rows = [];
+  const groups = new Map();
+  for (const m of R.glossary_matches) {
+    if (m.group) {
+      if (!groups.has(m.group)) groups.set(m.group, []);
+      groups.get(m.group).push(m);
+      continue;
+    }
+    rows.push({ start: m.start, items: [matchRow(m, m.id, m.standard_text, m.suggested_text)] });
+  }
+  for (const [gid, parts] of groups) {
+    const first = parts[0];
+    const states = [...new Set(parts.map((m) => statusLabel(matchState.get(m.id))))];
+    rows.push({ start: first.start, items: [
+      { ref: gid, time: first.start, type: "glossary · whole term", heard: first.group_text[0], sugg: first.group_text[1],
+        score: `model ${pct(first.prediction)}`, status: states.length === 1 ? states[0] : "mixed",
+        sel: { kind: "group", gid }, replay: [first.start, parts[parts.length - 1].end], cls: "group" },
+      ...parts.map((m) => ({ ...matchRow(m, `└ ${m.id}`, m.standard_text, m.suggested_text), cls: "part" })),
+    ] });
+  }
+  const covered = coveredWords();
+  for (const w of R.words) {
+    if (covered.has(w.i)) continue;
+    const fix = llmFix.get(w.i);
+    const changed = choice.has(w.i);
+    if (!(flagged(w) || changed || fix)) continue;
+    let type, sugg, status;
+    if (fix) {
+      type = fix.source === "free" ? "LLM (free)" : "LLM";
+      sugg = fix.text || "(delete)";
+      status = llmApplied(w) ? "applied" : changed ? (isDeleted(w) ? "deleted" : "edited") : fix.status;
+    } else if (changed) {
+      type = "edit";
+      sugg = isDeleted(w) ? "(deleted)" : choice.get(w.i);
+      status = isDeleted(w) ? "deleted" : "edited";
+    } else {
+      type = "flag";
+      sugg = (w.alternatives || [])[0] ? w.alternatives[0].text : "";
+      status = "to check";
+    }
+    rows.push({ start: w.start, items: [{ ref: `w${w.i}`, time: w.start, type, heard: w.text, sugg,
+      score: `risk ${pct(w.risk)}`, status, sel: { kind: "word", i: w.i }, replay: [w.start, w.end],
+      cls: likelyWrong(w) && status === "to check" ? "hot" : "" }] });
+  }
+  rows.sort((a, b) => a.start - b.start);
+  return rows.flatMap((r) => r.items);
+}
+
+function matchRow(m, ref, heard, sugg) {
+  const state = matchState.get(m.id);
+  return { ref, time: m.start, type: m.kind === "spot" ? "glossary (spotted)" : "glossary", heard: heard || "(nothing)",
+    sugg, score: `model ${pct(m.prediction)}`, status: statusLabel(state), sel: { kind: "match", id: m.id },
+    replay: [m.start, m.end] };
+}
+
+const sameSel = (a, b) => a && b && a.kind === b.kind && a.i === b.i && a.id === b.id && a.gid === b.gid;
+
+function renderQueue() {
+  const body = $("#queue");
+  if (!R) { body.replaceChildren(el("tr", { class: "empty" }, el("td", { colspan: 7, text: "Empty" }))); return; }
+  const rows = queueRows();
+  if (!rows.length) {
+    body.replaceChildren(el("tr", { class: "empty" }, el("td", { colspan: 7,
+      text: live ? "Nothing to review yet." : "Nothing to review: every word was clear." })));
+    return;
+  }
+  body.replaceChildren(...rows.map((r) => el("tr", {
+    class: `${r.cls || ""} st-${r.status.replace(/\s+/g, "-")}${sameSel(sel, r.sel) ? " selected" : ""}`,
+    onclick: () => {
+      pick(r.sel, ...r.replay);
+      if (r.sel.kind !== "word") $("#edit").value = "";
+    },
+  }, [r.ref, clock(r.time), r.type, up(r.heard), up(r.sugg), r.score, r.status].map((t) => el("td", { text: t })))));
+}
+
+// ---------- glossary details, stats ----------
+function renderTerms() {
+  const box = $("#gstat");
+  if (!R || !R.terms.length) {
+    box.textContent = "No glossary.";
+    $("#boosted").replaceChildren();
+    return;
+  }
+  const labels = { heard: "heard as is", integrated: "in the transcript", suggested: "to review", not_heard: "not heard" };
+  box.replaceChildren(
+    el("b", { text: `Mode: ${R.mode === "apply" ? "apply" : "suggest only"}${R.aggressive ? " · aggressive spotting" : ""}` }),
+    el("ul", { class: "terms" }, R.terms.map((t) => el("li", { class: `term ${t.status}` }, [
+      el("code", { text: t.term }), ` ${labels[t.status] || t.status}`,
+      t.prediction != null && t.status !== "heard" ? ` · model ${pct(t.prediction)}` : "",
+    ]))));
+  $("#boosted").replaceChildren(...(R.boosted.length
+    ? R.boosted.flatMap((w, k) => [k ? " " : null,
+      el("span", { class: `tok${w.diff ? " differs" : ""}`, title: w.diff ? "differs from the standard decode" : null,
+        text: up(w.text) })]).filter((x) => x != null)
+    : [el("span", { class: "muted", text: "No boosted decode (no glossary terms)." })]));
+}
+
+function renderStats() {
+  if (!R) { $("#rec-stats").replaceChildren(); return; }
+  const nFlagged = R.words.filter(flagged).length;
+  const edits = choice.size + [...matchState.entries()].filter(([id, s]) => {
+    const m = matchById(id);
+    return m && s !== m.status;
+  }).length;
+  const inText = R.glossary_matches.filter(applied).length;
+  const toReview = R.glossary_matches.filter(pending).length;
+  const llmN = R.words.filter(llmApplied).length;
+  const rtf = R.timing.real_time_factor;
+  const b = (t) => el("b", { text: t });
+  const parts = [[b("Audio"), ` ${clock(R.duration)}`], [b("words"), ` ${R.words.length}`], [b("flagged"), ` ${nFlagged}`],
+    [b("glossary"), ` ${inText} in transcript`], [`${toReview} to review`], [b("LLM fixes"), ` ${llmN}`],
+    [b("edits"), ` ${edits}`], [b("segments"), ` ${R.segments.length}`]];
+  if (rtf != null) parts.push([`real-time factor ${rtf.toFixed(2)}`]);
+  if (R.live && live) parts.push([b("live"), ` ${clock(R.live.transcribed)} transcribed`]);
+  $("#rec-stats").replaceChildren(...parts.flatMap((p, k) => [k ? " · " : null, ...p]).filter((x) => x != null));
+}
+
+// ---------- export ----------
 function exportJson() {
   const lang = language();
   return {
@@ -551,7 +901,11 @@ function exportJson() {
   };
 }
 
+const downloadUrls = [];
 function updateDownloads() {
+  downloadUrls.splice(0).forEach((u) => URL.revokeObjectURL(u));
+  const list = $("#downloads");
+  if (!R || !exported) { list.replaceChildren(); return; }
   const lang = language();
   const tr = (t) => (lang && translations.has(t) ? translations.get(t) : "");
   const txt = R.segments.map((s) => `[${clock(s.start)}] ${s.text}` + (tr(s.text) ? `\n${tr(s.text)}` : ""))
@@ -560,183 +914,36 @@ function updateDownloads() {
     `${i + 1}\n${clock(s.start, true)} --> ${clock(s.end + 0.3, true)}\n${s.text}` +
     (tr(s.text) ? `\n${tr(s.text)}` : "") + "\n").join("\n");
   const json = JSON.stringify(exportJson(), null, 2);
-  for (const [node, body, ext, type] of [[$("#rec-txt"), txt + "\n", "txt", "text/plain"], [$("#rec-srt"), srt, "srt", "text/plain"],
-    [$("#rec-json"), json + "\n", "json", "application/json"]]) {
-    if (node.href.startsWith("blob:")) URL.revokeObjectURL(node.href);
-    node.href = URL.createObjectURL(new Blob([body], { type: `${type};charset=utf-8` }));
-    node.download = `clearscribe-transcript.${ext}`;
+  const files = [
+    ["clearscribe-transcript.txt", new Blob([txt + "\n"], { type: "text/plain;charset=utf-8" })],
+    ["clearscribe-transcript.srt", new Blob([srt], { type: "text/plain;charset=utf-8" })],
+    ["clearscribe-transcript.json", new Blob([json + "\n"], { type: "application/json;charset=utf-8" })],
+  ];
+  if (R.glossary.length) {
+    files.push(["transcript_standard_no_glossary.txt",
+      new Blob([standardText().join("\n") + "\n"], { type: "text/plain;charset=utf-8" })]);
   }
-  $("#rec-wav").hidden = !recording;
+  if (recording) files.push([recording.name, recording.blob]);
+  list.replaceChildren(...files.map(([name, blob]) => {
+    const url = URL.createObjectURL(blob);
+    downloadUrls.push(url);
+    return el("li", {}, [el("a", { href: url, download: name, text: name }),
+      el("span", { class: "muted", text: ` ${(blob.size / 1024).toFixed(1)} KB` })]);
+  }));
 }
 
-function renderTerms() {
-  const labels = { heard: "heard", integrated: "written in", suggested: "to review", not_heard: "not heard" };
-  $("#terms").replaceChildren(...R.terms.map((t) => el("span", {
-    class: `chip term ${t.status}`,
-    text: `${t.term}: ${labels[t.status]}${t.prediction != null && t.status !== "heard" ? ` · ${pct(t.prediction)}` : ""}`,
-  })));
-  const box = $("#boosted-box");
-  box.hidden = !R.boosted.length;
-  $("#boosted").replaceChildren(...R.boosted.flatMap((w, k) => [k ? " " : null,
-    w.diff ? el("mark", { text: w.text, title: "differs from the standard decode" }) : w.text]).filter((x) => x != null));
-}
-
-function renderStats() {
-  const words = R.words.length;
-  const nFlagged = R.words.filter(flagged).length;
-  const edits = choice.size + [...matchState.entries()].filter(([id, s]) => {
-    const m = R.glossary_matches.find((x) => x.id === id);
-    return m && s !== m.status;
-  }).length;
-  const rtf = R.timing.real_time_factor;
-  const parts = [`${clock(R.duration)} of audio`, `${words} words`, `${nFlagged} flagged`, `${edits} edits`,
-    `${R.segments.length} segments`];
-  if (rtf != null) parts.push(`processed at ${rtf.toFixed(2)}× real time`);
-  if (R.live && live) parts.push(`${R.live.segments} live segments, ${clock(R.live.transcribed)} transcribed`);
-  $("#rec-stats").textContent = parts.join(" · ");
-  $("#rec-timing").textContent = live ? "live" : "";
-}
-
-function matchItem(m) {
-  const state = matchState.get(m.id);
-  const set = (s) => () => { matchState.set(m.id, s); renderAll(); };
-  const buttons = state === "deleted"
-    ? [el("button", { class: "small secondary", text: "↺ Restore", onclick: set(m.status) })]
-    : applied(m)
-    ? [el("button", { class: "small secondary", text: "Use heard words", onclick: set("rejected") })]
-    : [el("button", { class: "small", text: `Use “${m.suggested_text}”`, onclick: set("accepted") }),
-       state === "pending" ? el("button", { class: "small secondary", text: "Keep heard words", onclick: set("rejected") }) : null];
-  if (state !== "deleted") {
-    buttons.push(el("button", { class: "small danger", text: "🗑 Delete", title: "Remove these words from the transcript",
-      onclick: set("deleted") }));
-  }
-  return el("li", { class: `item glossary ${state}` }, [
-    el("div", { class: "row" }, [
-      el("span", { class: "kind", text: (m.kind === "spot" ? "Glossary (spotted)" : "Glossary") + " · " +
-        ({ integrated: "written in", accepted: "accepted", rejected: "not used", deleted: "deleted" }[state] || "to review") }),
-      el("span", { class: "muted", text: `${clock(m.start)} · model prediction ${pct(m.prediction)}` }),
-    ]),
-    el("p", { class: "change" }, state === "deleted"
-      ? [el("span", { class: "old", text: m.standard_text || m.suggested_text }), " → ", el("span", { class: "new", text: "(deleted)" })]
-      : [el("span", { class: "old", text: m.standard_text || "(nothing heard)" }), " → ",
-         el("span", { class: "new", text: m.suggested_text })]),
-    el("div", { class: "actions" }, [
-      el("button", { class: "small secondary", text: "▶ Replay", onclick: () => recReplay(m.replay_start + 0.75, m.replay_end - 0.75) }),
-      ...buttons.filter(Boolean),
-    ]),
-  ]);
-}
-
-// A glossary term that changes several heard words: one row per word, plus whole-term buttons.
-function groupItem(parts) {
-  const first = parts[0];
-  const [heard, term] = first.group_text;
-  const setAll = (s) => () => { parts.forEach((m) => matchState.set(m.id, s)); renderAll(); };
-  const allApplied = parts.every(applied);
-  const noneApplied = !parts.some(applied);
-  const rows = parts.map((m) => {
-    const on = applied(m);
-    const state = matchState.get(m.id);
-    return el("div", { class: `part ${on ? "on" : "off"}` }, [
-      el("span", { class: "old", text: m.standard_text || "(nothing heard)" }), " → ",
-      el("span", { class: "new", text: m.suggested_text }),
-      el("button", { class: "small secondary", text: "▶", title: "Replay this word", onclick: () => recReplay(m.start, m.end, 0.4) }),
-      el("button", { class: `small ${on ? "secondary" : ""}`, text: on ? "Undo" : "Use",
-        onclick: () => { matchState.set(m.id, on ? "rejected" : "accepted"); renderAll(); } }),
-      el("span", { class: "muted", text: state === "pending" ? "to review" : on ? "written in" : "not used" }),
-    ]);
-  });
-  return el("li", { class: `item glossary group ${allApplied ? "accepted" : noneApplied && parts.some((m) => matchState.get(m.id) === "pending") ? "pending" : "rejected"}` }, [
-    el("div", { class: "row" }, [
-      el("span", { class: "kind", text: `Glossary · ${parts.length} words` }),
-      el("span", { class: "muted", text: `${clock(first.start)} · model prediction ${pct(first.prediction)}` }),
-    ]),
-    el("p", { class: "change" }, [el("span", { class: "old", text: heard }), " → ", el("span", { class: "new", text: term })]),
-    el("div", { class: "parts" }, rows),
-    el("div", { class: "actions" }, [
-      el("button", { class: "small secondary", text: "▶ Replay", onclick: () => recReplay(first.replay_start + 0.75, parts[parts.length - 1].replay_end - 0.75) }),
-      allApplied ? null : el("button", { class: "small", text: `Use “${term}”`, onclick: setAll("accepted") }),
-      noneApplied && !parts.some((m) => matchState.get(m.id) === "pending") ? null
-        : el("button", { class: "small secondary", text: "Keep heard words", onclick: setAll("rejected") }),
-    ].filter(Boolean)),
-  ]);
-}
-
-function wordItem(w) {
-  const current = choice.get(w.i);
-  const changed = choice.has(w.i);
-  const gone = isDeleted(w);
-  const fix = llmFix.get(w.i);
-  const pick = (text) => () => setWord(w, text);
-  const custom = el("input", { type: "text", placeholder: "type a word", "aria-label": `Replacement for ${w.text}` });
-  const options = (w.alternatives || []).filter((a) => !fix || a.text.toLowerCase() !== fix.text.toLowerCase()).map((a) => el("button", {
-    class: `option ${a.source}${current === a.text ? " on" : ""}`,
-    title: `${a.source === "glossary" ? "from your glossary" : "the model's other reading"} · predicted ${pct(a.prediction)}`,
-    onclick: pick(a.text),
-  }, [a.text, el("small", { text: ` ${pct(a.prediction)}` })]));
-  if (fix && fix.text) {
-    options.unshift(el("button", {
-      class: `option llm${current === fix.text ? " on" : ""}`, title: `suggested by the LLM (${fix.source})`, onclick: pick(fix.text),
-    }, [`✦ ${fix.text}`, el("small", { text: " LLM" })]));
-  }
-  let kind;
-  if (gone) kind = "Word · deleted";
-  else if (llmApplied(w)) kind = "LLM fix · applied";
-  else if (changed) kind = flagged(w) ? "Flagged word · changed" : "Your edit";
-  else if (llmPending(w)) kind = `LLM suggestion · ${fix.text ? `“${fix.text}”` : "delete"}`;
-  else kind = likelyWrong(w) ? "Likely wrong" : "Check this word";
-  const severity = !changed && flagged(w) ? (likelyWrong(w) ? " risk-high" : " risk-mid") : "";
-  return el("li", { class: `item flagged${changed ? " done" : ""}${llmPending(w) ? " llm" : ""}${severity}` }, [
-    el("div", { class: "row" }, [
-      el("span", { class: "kind", text: kind }),
-      el("span", { class: "muted", text: `${clock(w.start)} · error risk ${pct(w.risk)}` }),
-    ]),
-    el("p", { class: "change" }, changed
-      ? [el("span", { class: "old", text: w.text }), " → ", el("span", { class: `new${llmApplied(w) ? " llm" : ""}`, text: gone ? "(deleted)" : current })]
-      : [el("span", { class: "new", text: w.text })]),
-    el("div", { class: "actions" }, [
-      el("button", { class: "small secondary", text: "▶ Replay", onclick: () => recReplay(w.start, w.end, 0.6) }),
-      el("button", { class: `option keep${changed ? "" : " on"}`, text: `keep “${w.text}”`, onclick: pick(null) }),
-      ...options,
-      el("button", { class: `option danger${gone ? " on" : ""}`, text: "🗑 delete", title: "Remove this word from the transcript",
-        onclick: pick("") }),
-      el("form", { class: "custom", onsubmit: (e) => { e.preventDefault(); const t = custom.value.trim(); if (t) pick(t)(); } },
-        [custom, el("button", { class: "small secondary", type: "submit", text: "Use" })]),
-    ]),
-  ]);
-}
-
-function renderReview() {
-  const items = [];
-  const groups = new Map();
-  for (const m of R.glossary_matches) {
-    if (m.group) {
-      if (!groups.has(m.group)) groups.set(m.group, []);
-      groups.get(m.group).push(m);
-    } else {
-      items.push({ start: m.start, node: matchItem(m) });
-    }
-  }
-  for (const parts of groups.values()) items.push({ start: parts[0].start, node: groupItem(parts) });
-  const covered = coveredWords();
-  for (const w of R.words.filter((x) => (flagged(x) || choice.has(x.i) || llmFix.has(x.i)) && !covered.has(x.i))) {
-    items.push({ start: w.start, node: wordItem(w) });
-  }
-  items.sort((a, b) => a.start - b.start);
-  $("#review").replaceChildren(...(items.length ? items.map((x) => x.node)
-    : [el("li", { class: "empty", text: live ? "Nothing to review yet." : "Nothing to review: every word was clear." })]));
-  const open = R.glossary_matches.filter((m) => matchState.get(m.id) === "pending").length +
-    R.words.filter((w) => !covered.has(w.i) && !choice.has(w.i) && (llmPending(w) || (flagged(w) && !llmFix.has(w.i)))).length;
-  $("#review-count").textContent = open ? `${open} open` : "done";
-  $("#review-count").classList.toggle("done", !open);
-  $("#llm-run").hidden = !CONFIG.llm.enabled || !!live || !R.words.length;
-}
+$("#b-exp").addEventListener("click", () => {
+  if (!R) return hint("Record or upload audio first.");
+  exported = true;
+  updateDownloads();
+});
 
 function renderAll() {
   renderTerms();
   renderStats();
-  renderReview();
+  renderQueue();
   renderTranscript();
+  if (!exported) updateDownloads();
 }
 
 // ---------- LLM correction ----------
@@ -751,11 +958,15 @@ function transcriptForLLM() {
     : { text: choice.get(w.i) ?? w.text, risk: w.risk, alternatives: w.alternatives, locked: choice.has(w.i) }));
 }
 
+function llmStatus(text, again = true) {
+  $("#llm-status").replaceChildren(text, again && R && CONFIG.llm.enabled && !live
+    ? el("button", { type: "button", class: "link", text: "ask again", onclick: () => runLLM() }) : null);
+}
+
 async function runLLM() {
-  const status = $("#llm-status");
-  const button = $("#llm-run");
-  button.disabled = true;
-  status.textContent = "Asking the LLM about the flagged words…";
+  if (!R || !R.words.length || !CONFIG.llm.enabled) return;
+  llmAsked = true;
+  llmStatus("Asking the LLM about the flagged words…", false);
   try {
     const data = await api("/api/llm", {
       words: transcriptForLLM(), segments: R.segments.map((s) => ({ first: s.first, last: s.last })),
@@ -770,18 +981,20 @@ async function runLLM() {
       if (auto) choice.set(w.i, text);
     }
     const n = data.fixes.length;
-    status.textContent = `${data.asked} flagged word${data.asked === 1 ? "" : "s"} asked · ` +
-      `${n} suggestion${n === 1 ? "" : "s"} (purple) · ${data.status}`;
+    llmStatus(`LLM: ${data.asked} flagged word${data.asked === 1 ? "" : "s"} asked · ` +
+      `${n} suggestion${n === 1 ? "" : "s"} (purple) · ${data.status} · `);
     renderAll();
   } catch (err) {
-    status.textContent = `LLM correction failed: ${err.message}`;
-  } finally {
-    button.disabled = false;
+    llmStatus(`LLM correction failed: ${err.message} · `);
   }
 }
 
-$("#llm-run").addEventListener("click", () => { if (R) runLLM(); });
+$("#use-llm").addEventListener("change", (e) => {
+  if (e.target.checked && R && !live && !llmAsked) runLLM();
+});
 
 // ---------- start ----------
+renderTranscript();
+renderQueue();
 fetch("/api/config").then((r) => r.json()).then((cfg) => { CONFIG = cfg; applyConfig(); showGlossary(); })
   .catch(() => setStatus($("#rec-status"), "Could not reach the ClearScribe server.", true));

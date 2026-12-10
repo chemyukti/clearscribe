@@ -7,116 +7,151 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-<header>
-  <div class="brand">
-    <span class="logo" aria-hidden="true"></span>
-    <div>
-      <h1>ClearScribe</h1>
-      <p>Noise-robust English transcription with glossary review</p>
-    </div>
-  </div>
-  <p class="model" id="model-name"></p>
-</header>
-
 <main>
-  <div class="toolbar">
-    <span></span>
-    <label class="lang">Translate into <select id="lang"></select></label>
-  </div>
+  <header>
+    <h1>ClearScribe · noise-robust transcription · interview glossary · optional LLM</h1>
+    <p class="intro">1. Type the <b>names, places and terms</b> you expect (before you start). 2. Record or upload.
+      Glossary terms the audio supports go <b>into the transcript</b> (green); risky words are highlighted
+      (red / amber); LLM fixes are purple. Click any word to replay it (±1 s) and correct it.</p>
+    <p class="info" id="model-name"></p>
+  </header>
 
-  <section class="panel" id="tab-record">
-    <div class="card">
-      <h2>1 · Glossary <small class="muted">(optional)</small></h2>
-      <p class="muted">Names, places or terms you expect to hear, one per line. Where the speech model
-        predicts one of them, ClearScribe writes it into the transcript for you to check.</p>
-      <textarea id="glossary" rows="4" placeholder="Neeladri Road&#10;Aniruddha&#10;Priyanka"></textarea>
-      <p class="muted hint"><span id="term-count">0</span> / {{ max_terms }} words</p>
-      <div id="glossary-chips" class="chips glossary-chips"></div>
-      <div class="options">
-        <fieldset class="mode">
-          <legend class="muted">Glossary words the model predicts are</legend>
-          <label><input type="radio" name="mode" value="apply" checked> written in (you can undo them)</label>
-          <label><input type="radio" name="mode" value="suggest"> only suggested for review</label>
-        </fieldset>
-        <label><input type="checkbox" id="aggressive"> Aggressive spotting
-          <small class="muted">(spelling variants, acronyms spoken as letters, words run together)</small></label>
-        <label id="llm-option" hidden><input type="checkbox" id="use-llm"> Ask the LLM about flagged words
-          <small class="muted" id="llm-description"></small></label>
+  <div class="row top">
+    <!-- left: glossary, options, audio -->
+    <div class="col side">
+      <div class="block">
+        <label class="title" for="glossary">Glossary for this interview (optional, max {{ max_terms }}): one per line</label>
+        <textarea id="glossary" rows="5" placeholder="Gulshan Kumar&#10;Neeladri Road&#10;EPFO"></textarea>
+      </div>
+      <p class="md" id="glossary-info">No glossary: standard transcription.</p>
+
+      <div class="block">
+        <span class="title">Glossary mode</span>
+        <div class="radios">
+          <label class="radio"><input type="radio" name="mode" value="apply" checked> Apply: write glossary terms into the transcript</label>
+          <label class="radio"><input type="radio" name="mode" value="suggest"> Suggest only (review each one)</label>
+        </div>
+        <label class="check"><input type="checkbox" id="aggressive"> Aggressive name spotting (experimental: finds more
+          names, a few more wrong ones)</label>
+        <label class="check"><input type="checkbox" id="use-llm"> LLM correction of flagged words</label>
+        <p class="info" id="llm-description"></p>
+        <div class="slider">
+          <div class="slider-head">
+            <span class="title">Flag sensitivity (risk threshold)</span>
+            <input type="number" id="threshold-num" min="0.1" max="0.9" step="0.05" aria-label="Risk threshold">
+            <button type="button" class="reset" id="threshold-reset" title="Reset to the default">↺</button>
+          </div>
+          <p class="info">Lower = more words highlighted (and sent to the LLM).</p>
+          <div class="range"><span id="threshold-min">0.1</span>
+            <input type="range" id="threshold" min="0.1" max="0.9" step="0.05" value="0.5" aria-label="Risk threshold">
+            <span>0.9</span></div>
+        </div>
       </div>
 
-      <h2>2 · Audio</h2>
-      <div class="row start">
-        <button id="rec-mic" title="Transcribed while you speak">● Live</button>
-        <span class="muted">or</span>
-        <input type="file" id="rec-file">
-        <span id="rec-clock" class="muted clock"></span>
+      <div class="block">
+        <label class="title" for="lang">Translation of the final transcript</label>
+        <select id="lang"></select>
       </div>
-      <p class="muted examples" id="examples" hidden></p>
-      <p class="status" id="rec-status" role="status"></p>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab on" data-tab="live" role="tab">🎙 Live</button>
+        <button type="button" class="tab" data-tab="upload" role="tab">📁 Upload</button>
+      </div>
+      <div class="tabpanel" id="tab-live">
+        <div class="block labeled">
+          <span class="label">♫ Microphone</span>
+          <div class="mic">
+            <button type="button" id="rec-mic" class="rec"><span class="dot"></span> Record</button>
+            <span id="rec-clock" class="info"></span>
+          </div>
+          <p class="info">Transcribed while you speak; finished sentences appear after each pause.</p>
+        </div>
+      </div>
+      <div class="tabpanel" id="tab-upload" hidden>
+        <div class="block labeled">
+          <span class="label">♫ Audio file (wav, flac, mp3, …)</span>
+          <input type="file" id="rec-file">
+          <audio id="upload-player" controls hidden></audio>
+        </div>
+        <button type="button" id="run" class="primary big">Transcribe</button>
+        <div class="examples" id="examples" hidden></div>
+      </div>
+
+      <p class="md" id="rec-status" role="status"></p>
+      <p class="md" id="llm-status"></p>
+      <p class="md" id="rec-stats"></p>
     </div>
 
-    <div id="rec-result" hidden>
-      <div class="card">
-        <div class="row">
-          <h2>Recording</h2>
-          <span class="row start">
-            <span class="muted" id="rec-timing"></span>
-            <button class="small danger" id="rec-delete" type="button">🗑 Delete recording</button>
-          </span>
-        </div>
+    <!-- right: transcript, replay, correction -->
+    <div class="col main">
+      <div class="block labeled">
+        <span class="label">Transcript (working copy): click a word to replay / edit / undo</span>
+        <div class="legend" id="legend"></div>
+        <div class="hl" id="transcript"></div>
+      </div>
+      <p class="md" id="sel-info"></p>
+      <div class="block labeled">
+        <span class="label">♫ Replay</span>
         <audio id="rec-player" controls></audio>
-        <p class="muted stats" id="rec-stats"></p>
-        <div id="terms" class="chips"></div>
-        <details class="boosted" id="boosted-box" hidden>
-          <summary class="muted">Glossary-boosted decode (for comparison)</summary>
-          <p id="boosted"></p>
-        </details>
       </div>
-
-      <div class="card">
-        <div class="row">
-          <h2>Review <span class="badge" id="review-count"></span></h2>
-          <button class="small secondary llm-button" id="llm-run" type="button" hidden>✦ Ask the LLM</button>
+      <div class="row edit">
+        <div class="block grow">
+          <label class="title" for="edit">Correction for the selected word</label>
+          <input type="text" id="edit" autocomplete="off">
+          <div class="alts" id="alternatives"></div>
         </div>
-        <p class="muted">Glossary words placed by the model's prediction, words that may be wrong, LLM
-          suggestions and your own edits. Press ▶ to replay that moment, then keep or change the wording.</p>
-        <label class="slider">Flag sensitivity
-          <input type="range" id="threshold" min="0.1" max="0.9" step="0.05" value="0.5">
-          <span id="threshold-value" class="muted"></span>
-        </label>
-        <p class="muted" id="llm-status"></p>
-        <ol id="review" class="review"></ol>
+        <button type="button" id="b-rep" class="secondary big">Replace</button>
+        <button type="button" id="b-del" class="secondary big">Delete</button>
+        <button type="button" id="b-rev" class="secondary big">Revert / undo</button>
       </div>
-
-      <div class="card">
-        <div class="row">
-          <h2>Transcript</h2>
-          <span>
-            <a class="button secondary" id="rec-txt" href="#">.txt</a>
-            <a class="button secondary" id="rec-srt" href="#">.srt</a>
-            <a class="button secondary" id="rec-json" href="#">.json</a>
-            <a class="button secondary" id="rec-wav" href="#">Recording</a>
-          </span>
+      <details class="block accordion">
+        <summary>Glossary details: status per term and the boosted decode</summary>
+        <div id="gstat" class="md">No glossary.</div>
+        <div class="block labeled">
+          <span class="label">Glossary-boosted decode (for comparison)</span>
+          <div class="hl" id="boosted"></div>
         </div>
-        <p class="muted legend">
-          <span class="w risk-high">red</span> likely wrong ·
-          <span class="w risk-mid">amber</span> check ·
-          <span class="g integrated">green</span> glossary word written in ·
-          <span class="g pending">amber</span> glossary word to review ·
-          <span class="w replaced">blue</span> your change ·
-          <span class="w llm">purple</span> LLM fix ·
-          <span class="w deleted">struck</span> deleted. Click any word to replay it, change or delete it.
-        </p>
-        <div id="word-bar" class="word-bar" hidden></div>
-        <table class="segments">
-          <thead><tr><th></th><th>English</th><th id="rec-lang-head">Translation</th></tr></thead>
-          <tbody id="rec-segments"></tbody>
+      </details>
+    </div>
+  </div>
+
+  <div class="row bottom">
+    <!-- review queue -->
+    <div class="col queue">
+      <p class="info">Review queue: glossary / LLM changes and flagged words. Click a row to replay and select it: a
+        'whole term' row selects all its words, a '└ word' row only that word</p>
+      <div class="table">
+        <table>
+          <thead><tr><th>ref</th><th>time</th><th>type</th><th>heard</th><th>suggestion</th><th>score</th><th>status</th></tr></thead>
+          <tbody id="queue"></tbody>
         </table>
       </div>
+      <div class="row">
+        <button type="button" id="b-acc" class="primary big">✔ Accept selected (word or whole term)</button>
+        <button type="button" id="b-rej" class="secondary big">✘ Reject selected</button>
+      </div>
     </div>
-  </section>
 
-  <p class="muted footnote">English speech only. Audio is processed on this server and not stored.
+    <!-- final transcript and export -->
+    <div class="col final">
+      <div class="block">
+        <label class="title" for="final">Final transcript</label>
+        <textarea id="final" rows="9" readonly></textarea>
+      </div>
+      <div class="block" id="translation-block" hidden>
+        <label class="title" for="final-tr" id="translation-title">Translation</label>
+        <textarea id="final-tr" rows="6" readonly></textarea>
+      </div>
+      <button type="button" id="b-exp" class="secondary big">Export TXT / SRT / JSON (+ recording)</button>
+      <div class="block labeled downloads">
+        <span class="label">🗎 Downloads</span>
+        <ul id="downloads"></ul>
+      </div>
+      <button type="button" class="small danger" id="rec-delete">🗑 Delete recording</button>
+    </div>
+  </div>
+
+  <p class="info footnote">English speech only. Audio is processed on this server and not stored.
     Speech recognition and translation run on local models; only the optional LLM step sends text
     (the transcript with its flagged words, their options and the glossary; never audio) to an outside service.</p>
 </main>

@@ -26,42 +26,54 @@ multi-word glossary changes, JSON export) are built into this Flask app.
 
 ## How it works
 
+The page has the layout and colours of the Group 9 Gradio app: settings and audio on the left,
+the highlighted transcript with replay and correction on the right, and the review queue, final
+transcript and export below.
+
 1. **Glossary (optional, up to 20 words).** Before recording or uploading, list names, places or
-   terms you expect to hear, one per line. Each word is shown as a chip; its × removes it.
-   * **Mode.** *Written in*: glossary words the audio clearly supports go straight into the
-     transcript (each can be undone). *Only suggested*: every glossary word waits for review.
-   * **Aggressive spotting** also tries spelling variants (Shivaji / Sivaji, Kumar / Koomar),
+   terms you expect to hear, one per line. The line under the box lists the terms ready (× removes one).
+   * **Glossary mode.** *Apply*: glossary words the audio clearly supports go straight into the
+     transcript (each can be undone). *Suggest only*: every glossary word waits for review.
+   * **Aggressive name spotting** also tries spelling variants (Shivaji / Sivaji, Kumar / Koomar),
      acronyms spoken as letters (IIT as "I I T") and a term run together with the next or previous
      word ("sivajipark" → "Shivaji park").
-   * **Ask the LLM about flagged words** (only shown when an LLM is configured, see below).
+   * **LLM correction of flagged words** (switched off, with the reason, when no LLM is configured;
+     see below). Ticking it after a transcript is made asks the LLM at once.
+   * **Flag sensitivity (risk threshold)**, 0.1–0.9: the error risk at which words are highlighted
+     (and sent to the LLM).
+   * **Translation of the final transcript**: Hindi, French, German or Spanish, or none.
 2. **Audio.**
-   * **● Live**: the transcript grows while you speak. The browser sends the audio every second;
-     the server cuts it into 6–15 s segments at pauses between words (from the model's own word
-     timings, or the loudness as a fallback) and runs each segment through the full pipeline, with
-     4 s of audio before and 1 s after it as context. The words not yet in a segment are shown as a
-     "listening…" preview.
-   * **Upload** a file (wav, flac, ogg, mp3, up to 50 MB), or try one of the two **examples**
-     (LibriSpeech test-clean, clean and with white noise at 5 dB; glossary "Lady Vavasour, Talmash").
-3. **Review.** The transcript comes back with:
-   * **Glossary words written in by prediction** (green) and **glossary words to review** (amber).
-     A term that changes several heard words (GOSHEN COME → Gulshan Kumar) is shown as one review
-     item with a row per word, so each word, or the whole term, can be accepted or undone.
-   * **Flagged words**: every word gets an **error risk** from the word-error detector (below).
-     Red words (risk ≥ 70 % and the slider) are *likely wrong*, amber ones should be *checked*.
-     The **flag sensitivity** slider (10–90 %) sets the risk at which words are flagged. Each has ▶
-     replay, the model's other readings and look-alike glossary words with their predicted
-     likelihood, and a box to type your own wording.
-   * **LLM suggestions** (purple), when enabled.
-   * **Your own edits**, which can each be undone.
-4. **Edit any word.** Click a word in the transcript to replay it, type a new wording or
-   **delete** it. Deleted words are shown struck through, can be restored, and are left out of the
-   downloads.
-5. **Download** the reviewed transcript as `.txt`, `.srt` or `.json` (every word with its timing,
-   risk, edit and LLM fix, the glossary decisions and timings), with an optional translation
-   (Hindi, French, German or Spanish) next to each sentence, and the **recording** itself (WAV for
-   live recordings). A stats line shows the audio length, words, flagged words, edits, segments
-   and processing speed; a fold-out shows the glossary-boosted decode for comparison.
-6. **Delete recording** clears the audio, transcript and review so you can start again. Audio is
+   * **🎙 Live**: press **● Record**; the transcript grows while you speak. The browser sends the
+     audio every second; the server cuts it into 6–15 s segments at pauses between words (from the
+     model's own word timings, or the loudness as a fallback) and runs each segment through the full
+     pipeline, with 4 s of audio before and 1 s after it as context. The words not yet in a segment
+     are shown grey ("listening…").
+   * **📁 Upload** a file (wav, flac, ogg, mp3, up to 50 MB) and press **Transcribe**, or click one
+     of the two **examples** (LibriSpeech test-clean, clean and with white noise at 5 dB; an empty
+     glossary is filled with "Lady Vavasour, Talmash").
+   * A stats line shows the audio length, words, flagged words, glossary terms in the transcript
+     and to review, LLM fixes, edits, segments and the real-time factor.
+3. **Transcript (working copy).** One line per segment (its time replays the sentence), with
+   highlights: *likely wrong* (red, risk ≥ 70 % and the threshold), *check* (amber), *edited*,
+   *glossary applied* (green), *glossary suggestion* (blue), *glossary term* (heard as it is),
+   *LLM fix* and *LLM suggestion* (purple), and deleted words struck through.
+4. **Correct.** Click a word to replay it (±1 s) and select it: the line under the transcript shows
+   its risk and confidence, the box below holds the word, with the model's other readings,
+   look-alike glossary words and the LLM's suggestion as buttons. **Replace** (or Enter) writes the
+   box into the transcript, **Delete** removes the word, **Revert / undo** goes back to what was
+   heard. Clicking a glossary term selects the whole term.
+5. **Review queue.** One row per glossary change, LLM suggestion, flagged word and edit, with its
+   time, what was heard, the suggestion, the model prediction or error risk, and its status. A term
+   that changes several heard words (GOSHEN COME → Gulshan Kumar) has a *whole term* row and a
+   *└ word* row per word. Click a row to replay and select it, then **✔ Accept selected** or
+   **✘ Reject selected**.
+6. **Final transcript** (and its translation) and **Export TXT / SRT / JSON (+ recording)**: the
+   downloads are the transcript as `.txt` and `.srt` (with the translation under each sentence),
+   `.json` (every word with its timing, risk, edit and LLM fix, the glossary decisions and
+   timings), `transcript_standard_no_glossary.txt` (the standard decode, when there is a glossary)
+   and the recording (WAV for live recordings). They follow later edits. A fold-out shows the status
+   of each glossary term and the glossary-boosted decode for comparison.
+7. **🗑 Delete recording** clears the audio, transcript and review so you can start again. Audio is
    processed in memory on the server and never stored.
 
 ### How glossary words enter the transcript (prediction)
@@ -104,13 +116,13 @@ rather than calibrated.
 
 ### LLM correction (optional)
 
-When an LLM is configured, the **Ask the LLM** option sends the transcript of each segment with the
+When an LLM is configured, the **LLM correction** option sends the transcript of each segment with the
 flagged words marked, each flagged word's replacement options and the glossary (never the audio,
 and never asks about confident words or words you already changed). The LLM may keep a flagged
 word or replace it with one of its options or a glossary term; a word from outside those lists
 only when the context clearly needs it. Every answer is checked: only flagged words can change.
 In *written in* mode, replacements by glossary terms are applied at once (purple, can be undone);
-all others wait in the Review list as purple suggestions.
+all others wait in the review queue as purple suggestions.
 
 | Variable | Meaning |
 |---|---|
