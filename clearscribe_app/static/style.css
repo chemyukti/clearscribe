@@ -228,3 +228,34 @@ tr.hot td:last-child { color: var(--bad); }
   .row.top, .row.bottom { flex-direction: column; }
   .col.side, .col.main, .col.queue, .col.final { width: 100%; }
 }
+
+/* header row with the clean-view switch */
+.head-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.switch {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap;
+  padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; font-weight: 600; background: var(--block);
+}
+.switch input { margin: 0; }
+.clean-only { display: none; }
+.key span { padding: 0 6px; border-radius: 4px; color: var(--ink); margin-right: 2px; }
+
+/* background noise for the live recording */
+.noise .radios { margin-bottom: 4px; }
+.noise select { margin-bottom: 6px; }
+#noise-now:empty { display: none; }
+#noise-now { color: var(--orange-dark); font-weight: 600; }
+
+/* clean view: only the controls needed to transcribe and review, with more room around them */
+body.clean .adv, body.clean .full-only { display: none !important; }
+body.clean .clean-only { display: block; }
+body.clean main { max-width: 1240px; padding-top: 24px; }
+body.clean header h1 { font-size: 30px; letter-spacing: -.01em; }
+body.clean .subtitle { color: var(--muted); font-size: 15px; margin: 0 0 8px; }
+body.clean .row.top, body.clean .row.bottom { margin-top: 24px; gap: 24px; }
+body.clean .col { gap: 14px; }
+body.clean .block { border-color: #eef0f3; border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(16, 24, 40, .06); }
+body.clean .block.labeled { padding-top: 38px; }
+body.clean .block .label { border: 0; background: none; font-weight: 600; color: var(--ink); top: 6px; left: 6px; }
+body.clean .radio, body.clean .check { background: #fff; }
+body.clean .hl { font-size: 15px; }
+body.clean .table { border-radius: 12px; }

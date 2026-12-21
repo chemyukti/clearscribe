@@ -30,6 +30,12 @@ The page has the layout and colours of the Group 9 Gradio app: settings and audi
 the highlighted transcript with replay and correction on the right, and the review queue, final
 transcript and export below.
 
+**Clean view** (the switch at the top right, on by default and remembered by the browser) keeps
+only what is needed to transcribe and review: the glossary, its mode, translation, the audio, the
+transcript with a short colour key, the correction box, the review queue and the export. It hides the
+long explanations, the full colour legend, aggressive spotting, the LLM option, the flag-sensitivity
+slider and the glossary details. Switch it off to see every option.
+
 1. **Glossary (optional, up to 20 words).** Before recording or uploading, list names, places or
    terms you expect to hear, one per line. The line under the box lists the terms ready (× removes one).
    * **Glossary mode.** *Apply*: glossary words the audio clearly supports go straight into the
@@ -48,6 +54,14 @@ transcript and export below.
      model's own word timings, or the loudness as a fallback) and runs each segment through the full
      pipeline, with 4 s of audio before and 1 s after it as context. The words not yet in a segment
      are shown grey ("listening…").
+   * **Background noise in the recording** (Live tab), to hear how the noise-robust model copes:
+     **Off**; **Manual**: pick a noise type (white, pink, brown, 50 Hz hum or crowd murmur) and a
+     signal-to-noise ratio from 0 to 20 dB; or **Automatic**: a random type and SNR in 0–20 dB (the
+     range the model was trained on) every 5 seconds. The browser mixes the noise into the
+     microphone signal, scaled to the speaker's running loudness, so the transcript, the replay and
+     the downloaded recording all contain it. It can be changed while recording; the line under the
+     controls shows the noise in use, the statistics line counts it, and the JSON export lists every
+     change in `added_noise` (`start` in seconds, `type`, `snr` in dB).
    * **📁 Upload** a file (wav, flac, ogg, mp3, up to 50 MB) and press **Transcribe**, or click one
      of the two **examples** (LibriSpeech test-clean, clean and with white noise at 5 dB; an empty
      glossary is filled with "Lady Vavasour, Talmash").

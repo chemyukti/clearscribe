@@ -9,11 +9,17 @@
 <body>
 <main>
   <header>
-    <h1>ClearScribe · noise-robust transcription · interview glossary · optional LLM</h1>
-    <p class="intro">1. Type the <b>names, places and terms</b> you expect (before you start). 2. Record or upload.
+    <div class="head-row">
+      <h1>ClearScribe<span class="full-only"> · noise-robust transcription · interview glossary · optional LLM</span></h1>
+      <label class="switch" title="Clean view hides the advanced settings and explanations">
+        <input type="checkbox" id="clean-view"> Clean view</label>
+    </div>
+    <p class="clean-only subtitle">Noise-robust transcription with an interview glossary. Add names, record or
+      upload, then click any highlighted word to replay and fix it.</p>
+    <p class="intro adv">1. Type the <b>names, places and terms</b> you expect (before you start). 2. Record or upload.
       Glossary terms the audio supports go <b>into the transcript</b> (green); risky words are highlighted
       (red / amber); LLM fixes are purple. Click any word to replay it (±1 s) and correct it.</p>
-    <p class="info" id="model-name"></p>
+    <p class="info adv" id="model-name"></p>
   </header>
 
   <div class="row top">
@@ -31,11 +37,11 @@
           <label class="radio"><input type="radio" name="mode" value="apply" checked> Apply: write glossary terms into the transcript</label>
           <label class="radio"><input type="radio" name="mode" value="suggest"> Suggest only (review each one)</label>
         </div>
-        <label class="check"><input type="checkbox" id="aggressive"> Aggressive name spotting (experimental: finds more
+        <label class="check adv"><input type="checkbox" id="aggressive"> Aggressive name spotting (experimental: finds more
           names, a few more wrong ones)</label>
-        <label class="check"><input type="checkbox" id="use-llm"> LLM correction of flagged words</label>
-        <p class="info" id="llm-description"></p>
-        <div class="slider">
+        <label class="check adv"><input type="checkbox" id="use-llm"> LLM correction of flagged words</label>
+        <p class="info adv" id="llm-description"></p>
+        <div class="slider adv">
           <div class="slider-head">
             <span class="title">Flag sensitivity (risk threshold)</span>
             <input type="number" id="threshold-num" min="0.1" max="0.9" step="0.05" aria-label="Risk threshold">
@@ -64,7 +70,31 @@
             <button type="button" id="rec-mic" class="rec"><span class="dot"></span> Record</button>
             <span id="rec-clock" class="info"></span>
           </div>
-          <p class="info">Transcribed while you speak; finished sentences appear after each pause.</p>
+          <p class="info adv">Transcribed while you speak; finished sentences appear after each pause.</p>
+        </div>
+        <div class="block noise">
+          <span class="title">Background noise in the recording (test how the model copes)</span>
+          <div class="radios">
+            <label class="radio"><input type="radio" name="noise" value="off" checked> Off</label>
+            <label class="radio"><input type="radio" name="noise" value="manual"> Manual</label>
+            <label class="radio"><input type="radio" name="noise" value="auto"> Automatic</label>
+          </div>
+          <div id="noise-manual" hidden>
+            <label class="title" for="noise-type">Noise type</label>
+            <select id="noise-type"></select>
+            <div class="slider">
+              <div class="slider-head">
+                <span class="title">Noise level: signal-to-noise ratio <b id="noise-snr-num">10 dB</b></span>
+              </div>
+              <p class="info">Lower = louder noise (0 dB: noise as loud as your voice).</p>
+              <div class="range"><span>0 dB</span>
+                <input type="range" id="noise-snr" min="0" max="20" step="1" value="10" aria-label="Signal-to-noise ratio">
+                <span>20 dB</span></div>
+            </div>
+          </div>
+          <p class="info" id="noise-auto" hidden>A random noise type and level (0–20 dB SNR, the range the
+            model was trained on) every 5 seconds.</p>
+          <p class="info" id="noise-now"></p>
         </div>
       </div>
       <div class="tabpanel" id="tab-upload" hidden>
@@ -86,7 +116,9 @@
     <div class="col main">
       <div class="block labeled">
         <span class="label">Transcript (working copy): click a word to replay / edit / undo</span>
-        <div class="legend" id="legend"></div>
+        <div class="legend adv" id="legend"></div>
+        <p class="info clean-only key"><span class="risk-high">likely wrong</span> <span class="risk-mid">check</span>
+          <span class="g-applied">glossary</span> <span class="g-sugg">glossary suggestion</span> <span class="edited">edited</span></p>
         <div class="hl" id="transcript"></div>
       </div>
       <p class="md" id="sel-info"></p>
@@ -104,7 +136,7 @@
         <button type="button" id="b-del" class="secondary big">Delete</button>
         <button type="button" id="b-rev" class="secondary big">Revert / undo</button>
       </div>
-      <details class="block accordion">
+      <details class="block accordion adv">
         <summary>Glossary details: status per term and the boosted decode</summary>
         <div id="gstat" class="md">No glossary.</div>
         <div class="block labeled">
@@ -118,7 +150,8 @@
   <div class="row bottom">
     <!-- review queue -->
     <div class="col queue">
-      <p class="info">Review queue: glossary / LLM changes and flagged words. Click a row to replay and select it: a
+      <span class="title clean-only">Review queue: click a row to replay it, then accept or reject</span>
+      <p class="info adv">Review queue: glossary / LLM changes and flagged words. Click a row to replay and select it: a
         'whole term' row selects all its words, a '└ word' row only that word</p>
       <div class="table">
         <table>
@@ -151,7 +184,7 @@
     </div>
   </div>
 
-  <p class="info footnote">English speech only. Audio is processed on this server and not stored.
+  <p class="info footnote adv">English speech only. Audio is processed on this server and not stored.
     Speech recognition and translation run on local models; only the optional LLM step sends text
     (the transcript with its flagged words, their options and the glossary; never audio) to an outside service.</p>
 </main>

@@ -85,6 +85,15 @@ const LEGEND = [
   ["LLM fix", "llm"], ["LLM suggestion", "llm-pending"], ["deleted", "deleted"],
 ];
 
+// ---------- clean view ----------
+function setClean(on) {
+  document.body.classList.toggle("clean", on);
+  $("#clean-view").checked = on;
+  try { localStorage.setItem("clearscribe-clean", on ? "1" : "0"); } catch { /* storage off */ }
+}
+$("#clean-view").addEventListener("change", (e) => setClean(e.target.checked));
+setClean((() => { try { return localStorage.getItem("clearscribe-clean") !== "0"; } catch { return true; } })());
+
 // ---------- settings ----------
 function applyConfig() {
   $("#model-name").textContent = `Speech model: ${CONFIG.asr_model} · error flags: ` +
@@ -138,6 +147,7 @@ let threshold = 0.5;                // flag sensitivity (error risk at which a w
 let recording = null;               // {blob, name} of the audio behind the transcript
 let upload = null;                  // {blob, name} in the upload slot, waiting for "Transcribe"
 let live = null;                    // the live recording in progress
+let noiseUsed = null;               // the background noise added to the live recording, if any
 let llmAsked = false;               // the LLM has seen this transcript
 let exported = false;               // the downloads list is shown (and kept up to date)
 let sel = null;                     // {kind: "word", i} | {kind: "match", id} | {kind: "group", gid}
@@ -249,6 +259,7 @@ function setUpload(blob, name) {
 async function transcribeAudio(blob, name) {
   const status = $("#rec-status");
   if (live) return;
+  noiseUsed = null;
   setStatus(status, "Transcribing… long recordings take a while.");
   $("#rec-mic").disabled = true;
   busy(true);
@@ -306,6 +317,7 @@ $("#rec-delete").addEventListener("click", () => {
   if (live) stopLive(true);
   R = null;
   recording = null;
+  noiseUsed = null;
   exported = false;
   clearReview();
   translations.clear();
@@ -317,6 +329,32 @@ $("#rec-delete").addEventListener("click", () => {
 });
 
 // ---------- live microphone ----------
+const noiseMode = () => document.querySelector("input[name=noise]:checked").value;
+const noiseName = (type) => (NoiseMixer.TYPES[type] || type).replace(/ \(.*\)$/, "");
+
+function applyNoise(mixer = live && live.rec.noise) {
+  const mode = noiseMode();
+  $("#noise-manual").hidden = mode !== "manual";
+  $("#noise-auto").hidden = mode !== "auto";
+  $("#noise-snr-num").textContent = `${$("#noise-snr").value} dB`;
+  if (mixer) mixer.set(mode, $("#noise-type").value, $("#noise-snr").value);
+  else showNoise(null);
+}
+
+function showNoise(entry) {
+  const now = $("#noise-now");
+  if (entry && entry.type) now.textContent = `Now adding ${noiseName(entry.type)} at ${entry.snr} dB SNR.`;
+  else if (noiseMode() === "off") now.textContent = "";
+  else now.textContent = "The noise is added while you record; the replay and the download include it.";
+}
+
+$("#noise-type").replaceChildren(...Object.entries(NoiseMixer.TYPES).map(([v, label]) =>
+  el("option", { value: v, text: label })));
+$("#noise-type").value = "pink";
+document.querySelectorAll("input[name=noise]").forEach((r) => r.addEventListener("change", () => applyNoise()));
+$("#noise-type").addEventListener("change", () => applyNoise());
+$("#noise-snr").addEventListener("input", () => applyNoise());
+
 const LIVE_PIECE_BYTES = 2 * 16000 * 25;   // the server takes at most 30 s per request
 
 async function liveSend(final) {
@@ -348,6 +386,10 @@ function liveTick() {
 async function startLive() {
   const status = $("#rec-status");
   const rec = new Recorder();
+  rec.onready = (mixer) => {
+    mixer.onchange = showNoise;
+    applyNoise(mixer);
+  };
   try { await rec.start(); } catch (err) { setStatus(status, micError(err), true); return; }
   let data;
   try {
@@ -361,6 +403,7 @@ async function startLive() {
   translations.clear();
   recording = null;
   clearPlayer($("#rec-player"));
+  noiseUsed = rec.noise.log;
   live = { rec, sid: data.live.id, busy: false, cancelled: false };
   live.timer = setInterval(liveTick, 1000);
   live.clock = setInterval(() => { $("#rec-clock").textContent = `Recording ${clock(rec.seconds)}`; }, 200);
@@ -385,6 +428,7 @@ async function stopLive(cancel = false) {
   await session.rec.stop();
   if (cancel) {
     live = null;
+    showNoise(null);
     fetch(`/api/live/${session.sid}`, { method: "DELETE" }).catch(() => {});
     busy(false);
     return;
@@ -411,6 +455,7 @@ async function stopLive(cancel = false) {
     live = null;
     button.disabled = false;
     busy(false);
+    showNoise(null);
   }
 }
 
@@ -871,6 +916,9 @@ function renderStats() {
     [b("edits"), ` ${edits}`], [b("segments"), ` ${R.segments.length}`]];
   if (rtf != null) parts.push([`real-time factor ${rtf.toFixed(2)}`]);
   if (R.live && live) parts.push([b("live"), ` ${clock(R.live.transcribed)} transcribed`]);
+  const noises = (noiseUsed || []).filter((n) => n.type);
+  if (noises.length === 1) parts.push([b("added noise"), ` ${noiseName(noises[0].type)} at ${noises[0].snr} dB`]);
+  else if (noises.length) parts.push([b("added noise"), ` ${noises.length} changes`]);
   $("#rec-stats").replaceChildren(...parts.flatMap((p, k) => [k ? " · " : null, ...p]).filter((x) => x != null));
 }
 
@@ -898,6 +946,7 @@ function exportJson() {
     })),
     terms: R.terms,
     timing: R.timing,
+    added_noise: noiseUsed && noiseUsed.length ? noiseUsed : null,
   };
 }
 
