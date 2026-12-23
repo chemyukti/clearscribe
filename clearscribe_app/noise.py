@@ -9,16 +9,24 @@ from __future__ import annotations
 import difflib
 import io
 import json
+import os
 import threading
 import time
 import uuid
+from pathlib import Path
 
 import numpy as np
 import soundfile as sf
 
+from .g9noise import noise as G9N
 from .g9noise import noise_mix as NM
 
 SR = 16000
+# The noise banks (noise_pack/) and the audio demo (audio_demo/) are kept in a Hugging Face dataset; a local copy in
+# g9noise/noise_pack or static/audio_demo, or G9_NOISE_DIR, is used first. G9_ASSETS_REPO="" turns the download off.
+ASSETS_REPO = os.environ.get("G9_ASSETS_REPO", "ChemYukti/g9-assets")
+HERE = Path(__file__).resolve().parent
+LOCAL_DEMO = HERE / "static" / "audio_demo"
 HEARD_TTL_S = 30 * 60   # recordings kept for the players
 HEARD_MAX = 8           # at most this many recordings, stored as float16 (3 copies: clean, noise, mix)
 
@@ -34,6 +42,36 @@ PRESETS = {
 
 class NoiseError(ValueError):
     pass
+
+
+def assets_dir(download: bool = False) -> Path | None:
+    """The dataset's folder in the Hugging Face cache (downloaded first with download=True), or None."""
+    if not ASSETS_REPO:
+        return None
+    try:
+        from huggingface_hub import snapshot_download
+        return Path(snapshot_download(ASSETS_REPO, repo_type="dataset", local_files_only=not download))
+    except Exception:  # not downloaded yet, no network, or no access
+        return None
+
+
+def use_assets(root: Path | None):
+    """Read the noise banks from the dataset, unless G9_NOISE_DIR or a local noise_pack/ is there."""
+    pack = root / "noise_pack" if root else None
+    if pack and pack.is_dir() and "G9_NOISE_DIR" not in os.environ and not (HERE / "g9noise" / "noise_pack").is_dir():
+        G9N.NOISE_DIR = pack
+        NM.ESC50_META = pack / "esc50_meta.csv"
+        NM.esc50_categories.cache_clear()
+
+
+def audio_demo_dir() -> Path | None:
+    for d in (LOCAL_DEMO, (assets_dir() or Path("/nonexistent")) / "audio_demo"):
+        if (d / "index.html").is_file():
+            return d
+    return None
+
+
+use_assets(assets_dir())  # from the cache only: starting the app never waits for the network
 
 
 def options() -> dict:

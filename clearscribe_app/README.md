@@ -33,7 +33,7 @@ transcript and export below.
 The header links to two Group 9 pages that open in a new tab: the **Project journey**
 (`static/journey/`, twelve steps from the problem to the reproducible live demo, with interactive
 charts, a Clean / Detailed switch and light / dark themes) and the **Audio demo**
-(`static/audio_demo/`: what each noise and SNR sounds like, the effects and combinations, a mixer
+(`/audio-demo/`, shown when the assets dataset is there: what each noise and SNR sounds like, the effects and combinations, a mixer
 that downloads a WAV to upload here, and 36 ready-made noisy versions of two LibriSpeech test
 recordings with their reference text and glossary).
 
@@ -226,8 +226,16 @@ Added noise and the audio demo: MUSAN noise and music (Snyder, Chen and Povey, 2
 ESC-50 (Piczak, 2015; CC BY-NC 3.0, so non-commercial use only), room impulse responses from
 OpenSLR 28 (Ko et al., 2017; Apache 2.0), synthetic white / pink / brown noise, speech from
 LibriSpeech (Panayotov et al., 2015; CC BY 4.0). The attribution is also shown in the Add noise
-panel; `g9noise/LICENSES.md` has the full text. The noise banks are read from `g9noise/noise_pack/`,
-or from the folder named by `G9_NOISE_DIR`; without them only the synthetic noises are offered.
+panel; `g9noise/LICENSES.md` has the full text.
+
+The noise banks (101 MB) and the audio demo (74 MB) are kept out of this repository, in the Hugging
+Face dataset `ChemYukti/g9-assets` (`noise_pack/` and `audio_demo/` at its top level, as in the Group 9
+handover's `g9noise/noise_pack/` and `audio_demo/`). `python -m clearscribe_app.download_models` (run
+by the Dockerfile and the Space) downloads it into the Hugging Face cache; the app then reads it from
+the cache without the network. A private dataset needs a read token in `HF_TOKEN`. Other sources, used
+first: `G9_NOISE_DIR` (a noise_pack folder), a local `g9noise/noise_pack/` or `static/audio_demo/`.
+`G9_ASSETS_REPO` names another dataset, or turns the download off when empty. Without the banks only
+white, pink and brown noise are offered, and the Audio demo link is hidden.
 
 ## Layout
 
@@ -250,7 +258,6 @@ clearscribe_app/
   tools/               export_detector.py (scikit-learn model -> assets/error_detector.npz)
   templates/, static/  page, recorder, UI and example recordings
   static/journey/      the Project journey page
-  static/audio_demo/   the noise audio demo page and its recordings
 tests/test_clearscribe_app.py, tests/test_clearscribe_app_features.py, tests/test_clearscribe_app_noise.py
 ```
 
