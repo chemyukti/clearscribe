@@ -140,7 +140,50 @@ def test_audio_demo_is_served_from_the_assets_folder(tmp_path, monkeypatch, clie
     monkeypatch.setattr(nz, "LOCAL_DEMO", tmp_path / "missing")
     monkeypatch.setattr(nz, "assets_dir", lambda download=False: tmp_path)
     assert b"/audio-demo/" in client.get("/").data
-    assert client.get("/audio-demo/").data == b"<h1>demo</h1>"
+    (tmp_path / "audio_demo" / "clips.js").write_text("var CLIPS = [];")
+    page = client.get("/audio-demo/")
+    assert page.status_code == 200 and b"How noise is mixed into speech" in page.data   # the restyled page
+    assert b"data-theme-button" in page.data and b"/noise-lab" in page.data
+    assert client.get("/audio-demo/clips.js").data == b"var CLIPS = [];"              # data from the assets
     assert client.get("/audio-demo/nothing.js").status_code == 404
     monkeypatch.setattr(nz, "assets_dir", lambda download=False: None)
     assert b"/audio-demo/" not in client.get("/").data and client.get("/audio-demo/").status_code == 404
+
+
+# ---------- Noise Lab ----------
+def mix(client, wave, settings):
+    return client.post("/api/noise/mix", data={"audio": (flac(wave), "speech.flac"), "noise": json.dumps(settings)})
+
+
+def test_noise_lab_page(client):
+    page = client.get("/noise-lab")
+    assert page.status_code == 200 and b"Noise Lab" in page.data and b"Transcribe this mix" in page.data
+    assert b"/noise-lab" in client.get("/").data   # linked from the main page
+
+
+def test_noise_lab_mix_white_5_db(client, speech):
+    res = mix(client, speech, {"noise1": "white", "snr1": 5})
+    h = res.get_json()["heard"]
+    assert res.status_code == 200 and h["snr_db"] == pytest.approx(5.0, abs=0.1)
+    assert h["condition"] == "White noise @ 5 dB" and "words" not in res.get_json()   # mixed, not transcribed
+    info = client.get(f"/api/heard/{h['id']}/info").get_json()
+    assert info["condition"] == h["condition"] and info["audio"]["mix"] == h["audio"]["mix"]
+    assert client.get(f"/api/heard/{h['id']}/mix.wav").status_code == 200
+    assert client.get("/api/heard/0123456789abcdef/info").get_json() == {"expired": True}
+
+
+@needs_pack
+def test_noise_lab_mix_dog_preset(client, speech):
+    h = mix(client, speech, nz.PRESETS["Dog barking"]).get_json()["heard"]
+    assert h["snr_db"] == pytest.approx(5.0, abs=0.1) and h["condition"] == "ESC-50 dog @ 5 dB"
+
+
+def test_noise_lab_mix_errors(client, speech):
+    for bad in ({"noise1": "jet engine"}, {"noise1": "white", "snr1": 99}, {"room": "cave"}):
+        res = mix(client, speech[:16000], bad)
+        assert res.status_code == 400 and res.get_json()["error"]
+    assert mix(client, speech[:16000], {"noise1": "none"}).status_code == 400          # nothing to mix
+    assert client.post("/api/noise/mix", data={"noise": '{"noise1": "white"}'}).status_code == 400   # no audio
+    long = np.tile(speech, 2)   # 68 s
+    res = mix(client, long, {"noise1": "white", "snr1": 5})
+    assert res.status_code == 400 and "60 s" in res.get_json()["error"]

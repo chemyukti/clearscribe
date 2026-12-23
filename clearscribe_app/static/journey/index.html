@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Project journey · Group 9</title>
+<script>try{var t=localStorage.getItem("g9_theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="../theme.js"></script>
 <style>
 :root{--page:#e6e9ef;--card:#eff1f5;--inset:#e6e9ef;--ink:#4c4f69;--muted:#6c6f85;--line:#ccd0da;
   --teal:#137a80;--teal-soft:#d3ebec;--green-ink:#2f7a1f;--green-soft:#dcefd6;--peach-ink:#b5480a;--peach-soft:#fbe3d4;
@@ -81,7 +83,7 @@ body:not(.detailed) .detail{display:none!important}
 <div class="wrap">
   <div class="top">
     <button class="pill" id="detailBtn" aria-pressed="false">Detailed view</button>
-    <button class="pill" id="themeBtn">Light / dark</button>
+    <button class="pill" id="themeBtn" data-theme-button>◐ Auto</button>
   </div>
   <div class="hero">
     <div class="eyebrow">Group 9 · DS &amp; AI Lab</div>
@@ -119,10 +121,8 @@ function setDetailed(v) {
   try { localStorage.setItem("g9_detailed", v ? "1" : "0"); } catch (e) {}
 }
 document.getElementById("detailBtn").onclick = () => setDetailed(!detailed);
-document.getElementById("themeBtn").onclick = () => {
-  const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-  r.dataset.theme = dark ? "light" : "dark"; render(cur);
-};
+// Auto -> Light -> Dark, shared with ClearScribe and the Noise Lab (../theme.js, localStorage "g9_theme").
+document.addEventListener("g9-theme", () => render(cur));
 document.getElementById("heroKpis").outerHTML = kpis(D.hero.kpis);
 const stepper = document.getElementById("stepper");
 S.forEach((s, i) => { const b = document.createElement("button"); b.textContent = `${String(i+1).padStart(2,"0")} · ${s.t}`; b.onclick = () => render(i); stepper.appendChild(b); });

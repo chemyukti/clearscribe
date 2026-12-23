@@ -27,6 +27,7 @@ EXAMPLES = [  # LibriSpeech test-clean (CC BY 4.0), as in the Group 9 app
 ]
 EXAMPLE_GLOSSARY = "Lady Vavasour, Talmash"
 LIVE_CHUNK_BYTES = 2 * 16000 * 30   # at most 30 s of 16-bit 16 kHz audio per request
+NOISE_LAB_MAX_S = 60                # the Noise Lab mixes at most 60 s of speech
 
 
 def create_app(asr_loader=None, translator=None, corrector=None) -> Flask:
@@ -111,6 +112,11 @@ def create_app(asr_loader=None, translator=None, corrector=None) -> Flask:
         return render_template("index.html", max_terms=config.MAX_GLOSSARY_TERMS,
                                audio_demo=noise_mod.audio_demo_dir() is not None)
 
+    @app.get("/noise-lab")
+    def noise_lab():
+        return render_template("noise_lab.html", audio_demo=noise_mod.audio_demo_dir() is not None,
+                               max_seconds=NOISE_LAB_MAX_S)
+
     @app.get("/audio-demo/")
     @app.get("/audio-demo/<path:path>")
     def audio_demo(path="index.html"):
@@ -118,6 +124,8 @@ def create_app(asr_loader=None, translator=None, corrector=None) -> Flask:
         folder = noise_mod.audio_demo_dir()
         if folder is None:
             abort(404)
+        if path == "index.html":   # the page itself (restyled) comes with the code; its recordings from the dataset
+            return send_from_directory(app.static_folder, "audio_demo_index.html")
         return send_from_directory(folder, path)
 
     @app.get("/api/config")
@@ -213,6 +221,28 @@ def create_app(asr_loader=None, translator=None, corrector=None) -> Flask:
     @app.get("/api/noise/options")
     def api_noise_options():
         return jsonify(noise_mod.options())
+
+    @app.post("/api/noise/mix")
+    def api_noise_mix():
+        """Noise Lab: mix noise into a recording (no transcription); returns the same "heard" as /api/transcribe."""
+        cfg = noise_config(payload())
+        if cfg is None:
+            raise BadRequest("Choose a noise, a room or the phone line first.")
+        wave = read_wave()
+        if len(wave) > NOISE_LAB_MAX_S * 16000:
+            raise BadRequest(f"The Noise Lab takes at most {NOISE_LAB_MAX_S} s of audio "
+                             f"(this one is {len(wave) / 16000:.0f} s).")
+        if not len(wave):
+            raise BadRequest("The recording is empty.")
+        return jsonify({"heard": heard_store.put(noise_mod.mix_file(wave, cfg))})
+
+    @app.get("/api/heard/<hid>/info")
+    def api_heard_info(hid):
+        """The condition, SNR and audio links of a stored mix (for the main page's Noise Lab chip)."""
+        item = heard_store.get(hid)
+        if item is None or "summary" not in item:
+            return jsonify({"expired": True})   # not an error for the page: it says the mix has expired
+        return jsonify(item["summary"])
 
     @app.get("/api/heard/<hid>/<kind>.wav")
     def api_heard(hid, kind):
