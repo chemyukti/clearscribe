@@ -11,8 +11,12 @@
   <header>
     <div class="head-row">
       <h1>ClearScribe<span class="full-only"> · noise-robust transcription · interview glossary · optional LLM</span></h1>
-      <label class="switch" title="Clean view hides the advanced settings and explanations">
-        <input type="checkbox" id="clean-view"> Clean view</label>
+      <nav class="head-links">
+        <a class="hdr-link" href="/static/journey/index.html" target="_blank" rel="noopener">Project journey ↗</a>
+        <a class="hdr-link" href="/static/audio_demo/index.html" target="_blank" rel="noopener">Audio demo ↗</a>
+        <label class="switch" title="Clean view hides the advanced settings and explanations">
+          <input type="checkbox" id="clean-view"> Clean view</label>
+      </nav>
     </div>
     <p class="clean-only subtitle">Noise-robust transcription with an interview glossary. Add names, record or
       upload, then click any highlighted word to replay and fix it.</p>
@@ -72,30 +76,6 @@
           </div>
           <p class="info adv">Transcribed while you speak; finished sentences appear after each pause.</p>
         </div>
-        <div class="block noise">
-          <span class="title">Background noise in the recording (test how the model copes)</span>
-          <div class="radios">
-            <label class="radio"><input type="radio" name="noise" value="off" checked> Off</label>
-            <label class="radio"><input type="radio" name="noise" value="manual"> Manual</label>
-            <label class="radio"><input type="radio" name="noise" value="auto"> Automatic</label>
-          </div>
-          <div id="noise-manual" hidden>
-            <label class="title" for="noise-type">Noise type</label>
-            <select id="noise-type"></select>
-            <div class="slider">
-              <div class="slider-head">
-                <span class="title">Noise level: signal-to-noise ratio <b id="noise-snr-num">10 dB</b></span>
-              </div>
-              <p class="info">Lower = louder noise (0 dB: noise as loud as your voice).</p>
-              <div class="range"><span>0 dB</span>
-                <input type="range" id="noise-snr" min="0" max="20" step="1" value="10" aria-label="Signal-to-noise ratio">
-                <span>20 dB</span></div>
-            </div>
-          </div>
-          <p class="info" id="noise-auto" hidden>A random noise type and level (0–20 dB SNR, the range the
-            model was trained on) every 5 seconds.</p>
-          <p class="info" id="noise-now"></p>
-        </div>
       </div>
       <div class="tabpanel" id="tab-upload" hidden>
         <div class="block labeled">
@@ -106,6 +86,46 @@
         <button type="button" id="run" class="primary big">Transcribe</button>
         <div class="examples" id="examples" hidden></div>
       </div>
+
+      <details class="block accordion noise" id="noise-panel">
+        <summary>Add noise <span class="nz-state" id="nz-state"></span></summary>
+        <label class="check"><input type="checkbox" id="nz-on"> Mix noise into the input (before the model hears it)</label>
+        <p class="info adv">The Group 9 project's own noise: training noise the model learned from, and test-only noise
+          it never heard. Uploads are mixed exactly as on the test grid; live recordings continuously, at your speech level.</p>
+        <div class="nz-body" id="nz-body">
+          <div class="chips"><span class="chip-train">Training noise</span><span class="chip-test">Test-only noise</span></div>
+          <div class="radios">
+            <label class="radio"><input type="radio" name="nz-mode" value="manual" checked> Manual</label>
+            <label class="radio"><input type="radio" name="nz-mode" value="auto"> Automatic</label>
+          </div>
+          <p class="info" id="nz-auto-info" hidden>A random noise, level (0–20 dB SNR), room and phone line: a new one
+            every 5 seconds while recording live, or one per upload.</p>
+          <div class="presets" id="nz-presets"></div>
+          <div class="nz-grid">
+            <label class="title" for="nz-noise1">Noise</label>
+            <select id="nz-noise1"></select>
+            <div id="nz-esc1-row" hidden><label class="title" for="nz-esc1">ESC-50 sound</label><select id="nz-esc1"></select></div>
+            <div class="nz-snr"><span class="title">SNR <b id="nz-snr1-num">10 dB</b></span>
+              <div class="range"><span>−5</span><input type="range" id="nz-snr1" min="-5" max="20" step="1" value="10"
+                aria-label="Signal-to-noise ratio of the noise"><span>20</span></div></div>
+            <label class="title" for="nz-noise2">Second noise</label>
+            <select id="nz-noise2"></select>
+            <div id="nz-esc2-row" hidden><label class="title" for="nz-esc2">ESC-50 sound (second noise)</label><select id="nz-esc2"></select></div>
+            <div class="nz-snr" id="nz-snr2-row" hidden><span class="title">SNR, second noise <b id="nz-snr2-num">15 dB</b></span>
+              <div class="range"><span>−5</span><input type="range" id="nz-snr2" min="-5" max="20" step="1" value="15"
+                aria-label="Signal-to-noise ratio of the second noise"><span>20</span></div></div>
+            <label class="title" for="nz-room">Room</label>
+            <select id="nz-room"></select>
+            <label class="check"><input type="checkbox" id="nz-phone"> Phone line (8 kHz band)</label>
+            <div class="adv nz-seed"><label class="title" for="nz-seed">Seed (same seed = same noise clip)</label>
+              <input type="number" id="nz-seed" min="0" step="1" value="0"></div>
+          </div>
+          <p class="info" id="nz-now"></p>
+          <p class="info attribution">Noise: MUSAN (Snyder, Chen and Povey, 2015, CC BY 4.0), ESC-50 (Piczak, 2015,
+            CC BY-NC 3.0), room impulse responses (OpenSLR 28, Ko et al., 2017, Apache 2.0). Speech: LibriSpeech
+            (Panayotov et al., 2015, CC BY 4.0).</p>
+        </div>
+      </details>
 
       <p class="md" id="rec-status" role="status"></p>
       <p class="md" id="llm-status"></p>
@@ -125,6 +145,21 @@
       <div class="block labeled">
         <span class="label">♫ Replay</span>
         <audio id="rec-player" controls></audio>
+      </div>
+      <div class="block labeled heard" id="heard" hidden>
+        <span class="label">🎧 What the model heard</span>
+        <div class="heard-head">
+          <div class="snr-big"><span id="heard-snr">–</span><small>measured SNR</small></div>
+          <div class="heard-cond"><b id="heard-cond"></b><ul id="heard-parts"></ul>
+            <p class="info adv" id="heard-notes"></p></div>
+        </div>
+        <div class="players">
+          <label>Clean<audio id="heard-clean" controls preload="none"></audio></label>
+          <label>Noise<audio id="heard-noise" controls preload="none"></audio></label>
+          <label>Mix (transcribed)<audio id="heard-mix" controls preload="none"></audio></label>
+        </div>
+        <button type="button" class="secondary" id="heard-compare">Compare with the clean version</button>
+        <div id="heard-diff" class="diff" hidden></div>
       </div>
       <div class="row edit">
         <div class="block grow">

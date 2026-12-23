@@ -8,12 +8,13 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, abort, jsonify, render_template, request, send_file
 
 from clearscribe.audio import load_audio
 from clearscribe.glossary import GlossaryError, parse_glossary
 
 from . import config
+from . import noise as noise_mod
 from . import risk
 from .live import LiveSession, LiveSessions
 from .llm import LLMCorrector, segments_from_transcript
@@ -41,6 +42,7 @@ def create_app(asr_loader=None, translator=None, corrector=None) -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = config.MAX_UPLOAD_MB * 1024 * 1024
     live_sessions = LiveSessions()
+    heard_store = noise_mod.HeardStore()
 
     class BadRequest(Exception):
         pass
@@ -91,6 +93,12 @@ def create_app(asr_loader=None, translator=None, corrector=None) -> Flask:
         aggressive = str(data.get("aggressive", "")).lower() in ("1", "true", "on", "yes")
         return terms, mode, aggressive
 
+    def noise_config(data):
+        try:
+            return noise_mod.config(data.get("noise"))
+        except noise_mod.NoiseError as exc:
+            raise BadRequest(str(exc))
+
     def live_session(sid):
         session = live_sessions.get(sid)
         if session is None:
@@ -126,18 +134,39 @@ def create_app(asr_loader=None, translator=None, corrector=None) -> Flask:
         """Transcript with flagged words, replacement options and glossary suggestions."""
         data = payload()
         terms, mode, aggressive = glossary_options(data)
+        cfg = noise_config(data)
         wave = read_wave()
-        return jsonify(transcribe(wave, terms, asr_loader(), config.GLOSSARY_BOOST, mode, aggressive))
+        heard = None
+        if cfg is not None:
+            heard = noise_mod.mix_file(wave, cfg)
+            wave = heard["mix"]               # the model transcribes what the listener hears
+        result = transcribe(wave, terms, asr_loader(), config.GLOSSARY_BOOST, mode, aggressive)
+        if heard is not None:
+            result["heard"] = heard_store.put(heard)
+        return jsonify(result)
 
     # ---------- live microphone ----------
     @app.post("/api/live")
     def api_live_start():
-        terms, mode, aggressive = glossary_options(payload())
+        data = payload()
+        terms, mode, aggressive = glossary_options(data)
+        cfg = noise_config(data)
         try:
             session = live_sessions.open(LiveSession(terms, mode, aggressive, config.GLOSSARY_BOOST))
         except RuntimeError as exc:
             raise BadRequest(str(exc))
+        session.noise = noise_mod.LiveNoise()
+        session.noise.set(cfg)
         return jsonify(session.result())
+
+    @app.post("/api/live/<sid>/noise")
+    def api_live_noise(sid):
+        """Change the noise mixed into a live recording from now on (also "off")."""
+        session = live_session(sid)
+        cfg = noise_config(payload())
+        with session.lock:
+            session.noise.set(cfg)
+        return jsonify({"condition": cfg.describe() if cfg else "no noise"})
 
     @app.post("/api/live/<sid>/audio")
     def api_live_audio(sid):
@@ -149,11 +178,18 @@ def create_app(asr_loader=None, translator=None, corrector=None) -> Flask:
         final = request.args.get("final") in ("1", "true")
         with session.lock:
             try:
-                session.add(np.frombuffer(body, dtype="<i2").astype(np.float32) / 32768.0)
+                x = np.frombuffer(body, dtype="<i2").astype(np.float32) / 32768.0
+                noise = getattr(session, "noise", None)
+                if noise is not None:
+                    x = noise.process(x)      # mixed before the model hears it
+                session.add(x)
             except ValueError as exc:
                 raise BadRequest(str(exc))
             session.process(asr_loader(), final=final, max_segments=2)
             result = session.result()
+            noise = getattr(session, "noise", None)
+            if final and noise is not None and noise.used:
+                result["heard"] = heard_store.put(noise.result())
         if final:
             live_sessions.close(sid)
         return jsonify(result)
@@ -162,6 +198,32 @@ def create_app(asr_loader=None, translator=None, corrector=None) -> Flask:
     def api_live_cancel(sid):
         live_sessions.close(sid)
         return jsonify({"closed": True})
+
+    # ---------- noise mixing ----------
+    @app.get("/api/noise/options")
+    def api_noise_options():
+        return jsonify(noise_mod.options())
+
+    @app.get("/api/heard/<hid>/<kind>.wav")
+    def api_heard(hid, kind):
+        item = heard_store.get(hid)
+        if item is None or kind not in ("clean", "noise", "mix"):
+            abort(404)
+        return send_file(noise_mod.wav_bytes(item[kind]), mimetype="audio/wav", download_name=f"{kind}.wav")
+
+    @app.post("/api/heard/<hid>/compare")
+    def api_heard_compare(hid):
+        """Standard transcripts (no glossary) of the clean and the noisy version, and their word diff."""
+        item = heard_store.get(hid)
+        if item is None:
+            raise BadRequest("This recording has expired; transcribe it again.")
+        if "compare" not in item:
+            model = asr_loader()
+            texts = {k: " ".join(w["text"] for w in transcribe(item[k].astype(np.float32), [], model, config.GLOSSARY_BOOST)["words"])
+                     for k in ("clean", "mix")}
+            item["compare"] = {"clean": texts["clean"], "noisy": texts["mix"],
+                               **noise_mod.word_diff(texts["clean"], texts["mix"])}
+        return jsonify(item["compare"])
 
     # ---------- LLM correction ----------
     @app.post("/api/llm")
