@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Noise Lab · ClearScribe</title>
+  <script>try{var t=localStorage.getItem("g9_theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+</head>
+<body class="lab">
+<main>
+  <header class="hero">
+    <div class="head-row">
+      <h1><span class="logo" aria-hidden="true">≋</span> Noise Lab</h1>
+      <nav class="head-links">
+        <a class="hdr-link" href="/">← Back to ClearScribe</a>
+        <a class="hdr-link" href="/static/journey/index.html" target="_blank" rel="noopener">Project journey ↗</a>
+        {% if audio_demo %}<a class="hdr-link" href="/audio-demo/" target="_blank" rel="noopener">Audio demo ↗</a>{% endif %}
+        <button type="button" class="hdr-btn" id="help-open" title="How to use the Noise Lab">? Help</button>
+        <button type="button" class="hdr-btn" data-theme-button>◐ Auto</button>
+      </nav>
+    </div>
+    <p class="subtitle">Mix the Group 9 project's own noise into speech, listen to it, then let ClearScribe transcribe the
+      noisy version.</p>
+  </header>
+
+  <!-- 1. speech -->
+  <section class="step block" id="step1">
+    <h2><span class="num">1</span> Your speech</h2>
+    <div class="mic">
+      <button type="button" id="rec" class="primary big rec" title="Record up to {{ max_seconds }} s from the microphone">
+        <span class="dot"></span> Record</button>
+      <span id="rec-clock" class="info"></span>
+    </div>
+    <div class="or-row">
+      <span class="info">or</span>
+      <span id="examples" class="ex-list"></span>
+      <label class="file-btn" title="Choose an audio file (at most {{ max_seconds }} s)">📁 Upload a file
+        <input type="file" id="file" accept=".wav,.flac,.mp3,.ogg,audio/*"></label>
+    </div>
+    <p class="md" id="speech-status" role="status"></p>
+    <audio id="clean-player" controls hidden></audio>
+  </section>
+
+  <!-- 2. noise -->
+  <section class="step block" id="step2">
+    <h2><span class="num">2</span> Add noise</h2>
+    <div class="presets" id="presets"></div>
+    <div class="lab-grid">
+      <div>
+        <label class="title" for="noise1">Noise <span class="role" id="role1"></span></label>
+        <select id="noise1"></select>
+      </div>
+      <div id="esc1-row" hidden>
+        <label class="title" for="esc1">ESC-50 sound</label>
+        <select id="esc1"></select>
+      </div>
+    </div>
+    <div class="snr-row"><span class="title">SNR <b id="snr1-num">5 dB</b></span>
+      <div class="range"><span>−5</span><input type="range" id="snr1" min="-5" max="20" step="1" value="5"
+        aria-label="Signal-to-noise ratio"><span>20</span></div>
+      <p class="info">Lower SNR = louder noise. 0 dB: the noise is as loud as the speech.</p>
+    </div>
+    <details class="accordion more">
+      <summary>More options</summary>
+      <div class="lab-grid">
+        <div>
+          <label class="title" for="noise2">Second noise <span class="role" id="role2"></span></label>
+          <select id="noise2"></select>
+        </div>
+        <div id="esc2-row" hidden>
+          <label class="title" for="esc2">ESC-50 sound (second noise)</label>
+          <select id="esc2"></select>
+        </div>
+      </div>
+      <div class="snr-row" id="snr2-row" hidden><span class="title">SNR, second noise <b id="snr2-num">15 dB</b></span>
+        <div class="range"><span>−5</span><input type="range" id="snr2" min="-5" max="20" step="1" value="15"
+          aria-label="Signal-to-noise ratio of the second noise"><span>20</span></div>
+      </div>
+      <div class="lab-grid">
+        <div>
+          <label class="title" for="room">Room</label>
+          <select id="room"></select>
+        </div>
+        <div>
+          <label class="title" for="seed">Seed (same seed = same noise clip)</label>
+          <input type="number" id="seed" min="0" step="1" value="0">
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="phone"> Phone line (8 kHz band)</label>
+    </details>
+    <p class="legend-roles"><span class="chip-train">used in training</span>
+      <span class="chip-test">never seen in training</span></p>
+    <button type="button" id="mix" class="primary big" title="Mix the noise into your speech" disabled>Mix</button>
+    <p class="md" id="mix-status" role="status"></p>
+  </section>
+
+  <!-- 3. result -->
+  <section class="step block" id="step3">
+    <h2><span class="num">3</span> Listen and use it</h2>
+    <p class="info" id="result-empty">Record or choose speech, pick a noise and press Mix.</p>
+    <div id="result" hidden>
+      <div class="heard-head">
+        <div class="snr-big"><span id="snr">–</span><small>measured SNR</small></div>
+        <div class="heard-cond"><b id="cond"></b><p class="info" id="notes"></p></div>
+      </div>
+      <div class="players">
+        <label>Clean<audio id="p-clean" controls preload="none"></audio></label>
+        <label>Noise only<audio id="p-noise" controls preload="none"></audio></label>
+        <label>Mix<audio id="p-mix" controls preload="none"></audio></label>
+      </div>
+      <div class="result-actions">
+        <a class="button primary big" id="to-main" href="/" title="Open ClearScribe with this mix in the Upload tab">Transcribe this mix →</a>
+        <a class="button secondary" id="download" href="#" download="noisy_mix.wav">⬇ Download mix (WAV)</a>
+        <button type="button" class="secondary" id="compare" title="Transcribe the clean and the noisy version and compare them">Compare clean vs noisy transcript</button>
+      </div>
+      <div id="diff" class="diff" hidden></div>
+    </div>
+  </section>
+
+  <p class="info attribution">Noise: MUSAN (Snyder, Chen and Povey, 2015, CC BY 4.0), ESC-50 (Piczak, 2015, CC BY-NC 3.0),
+    room impulse responses (OpenSLR 28, Ko et al., 2017, Apache 2.0). Speech: LibriSpeech (Panayotov et al., 2015,
+    CC BY 4.0). Audio is processed on this server and kept for 30 minutes, then deleted.</p>
+</main>
+
+<dialog id="help" class="help" aria-labelledby="help-title">
+  <form method="dialog"><button class="close" aria-label="Close" title="Close (Esc)">✕</button></form>
+  <h2 id="help-title">How to use the Noise Lab</h2>
+  <ol class="steps">
+    <li><b>Your speech:</b> record up to {{ max_seconds }} s, use an example, or upload a file.</li>
+    <li><b>Add noise:</b> pick a preset or a noise and its SNR, then press Mix.</li>
+    <li><b>Listen</b> to clean / noise / mix, then press <i>Transcribe this mix →</i> to open it in ClearScribe, or
+      compare the clean and the noisy transcript here.</li>
+  </ol>
+  <h3>Colours</h3>
+  <p><span class="chip-train">used in training</span>: the model learned from this noise.
+    <span class="chip-test">never seen in training</span>: test-only noise the model never heard.</p>
+</dialog>
+
+<script src="{{ url_for('static', filename='recorder.js') }}"></script>
+<script>const MAX_SECONDS = {{ max_seconds }};</script>
+<script src="{{ url_for('static', filename='noise_lab.js') }}"></script>
+</body>
+</html>

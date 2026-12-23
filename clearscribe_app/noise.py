@@ -194,12 +194,16 @@ class HeardStore:
             self._items[hid] = {**heard, "time": now,
                                 **{k: np.asarray(heard[k], np.float16) for k in ("clean", "noise", "mix")}}
         parts = heard["parts"]
-        return {"id": hid, "condition": " → ".join(p["condition"] for p in parts) if len(parts) > 1
-                else parts[0]["condition"],
-                "parts": parts, "notes": heard["notes"],
-                "snr_db": None if heard["snr"] is None else round(float(heard["snr"]), 2),
-                "duration": round(len(heard["mix"]) / SR, 2),
-                "audio": {k: f"/api/heard/{hid}/{k}.wav" for k in ("clean", "noise", "mix")}}
+        summary = {"id": hid, "condition": " → ".join(p["condition"] for p in parts) if len(parts) > 1
+                   else parts[0]["condition"],
+                   "parts": parts, "notes": heard["notes"],
+                   "snr_db": None if heard["snr"] is None else round(float(heard["snr"]), 2),
+                   "duration": round(len(heard["mix"]) / SR, 2),
+                   "audio": {k: f"/api/heard/{hid}/{k}.wav" for k in ("clean", "noise", "mix")}}
+        with self._lock:
+            if hid in self._items:
+                self._items[hid]["summary"] = summary
+        return summary
 
     def get(self, hid):
         with self._lock:

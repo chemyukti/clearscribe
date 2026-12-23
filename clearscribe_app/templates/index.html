@@ -4,16 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ClearScribe</title>
+  <script>try{var t=localStorage.getItem("g9_theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
 </head>
 <body>
 <main>
-  <header>
+  <header class="hero">
     <div class="head-row">
-      <h1>ClearScribe<span class="full-only"> · noise-robust transcription · interview glossary · optional LLM</span></h1>
+      <h1><span class="logo" aria-hidden="true">◉</span> ClearScribe<span class="full-only"> · noise-robust transcription · interview glossary · optional LLM</span></h1>
       <nav class="head-links">
+        <a class="hdr-link" href="/noise-lab" target="_blank" rel="noopener" title="Mix noise into speech, listen, then transcribe the noisy version">Noise Lab ↗</a>
         <a class="hdr-link" href="/static/journey/index.html" target="_blank" rel="noopener">Project journey ↗</a>
         {% if audio_demo %}<a class="hdr-link" href="/audio-demo/" target="_blank" rel="noopener">Audio demo ↗</a>{% endif %}
+        <button type="button" class="hdr-btn" id="help-open" title="How to use ClearScribe">? Help</button>
+        <button type="button" class="hdr-btn" data-theme-button>◐ Auto</button>
         <label class="switch" title="Clean view hides the advanced settings and explanations">
           <input type="checkbox" id="clean-view"> Clean view</label>
       </nav>
@@ -31,7 +36,7 @@
     <div class="col side">
       <div class="block">
         <label class="title" for="glossary">Glossary for this interview (optional, max {{ max_terms }}): one per line</label>
-        <textarea id="glossary" rows="5" placeholder="Gulshan Kumar&#10;Neeladri Road&#10;EPFO"></textarea>
+        <textarea id="glossary" rows="5" placeholder="Lady Vavasour&#10;Talmash&#10;Tower of London"></textarea>
       </div>
       <p class="md" id="glossary-info">No glossary: standard transcription.</p>
 
@@ -59,8 +64,11 @@
       </div>
 
       <div class="block">
-        <label class="title" for="lang">Translation of the final transcript</label>
-        <select id="lang"></select>
+        <label class="check plain"><input type="checkbox" id="translate"> Translate the final transcript</label>
+        <div id="lang-row" hidden>
+          <label class="title" for="lang">Language</label>
+          <select id="lang"></select>
+        </div>
       </div>
 
       <div class="tabs" role="tablist">
@@ -71,7 +79,7 @@
         <div class="block labeled">
           <span class="label">♫ Microphone</span>
           <div class="mic">
-            <button type="button" id="rec-mic" class="rec"><span class="dot"></span> Record</button>
+            <button type="button" id="rec-mic" class="rec" title="Start or stop a live recording; the transcript grows while you speak"><span class="dot"></span> Record</button>
             <span id="rec-clock" class="info"></span>
           </div>
           <p class="info adv">Transcribed while you speak; finished sentences appear after each pause.</p>
@@ -82,50 +90,13 @@
           <span class="label">♫ Audio file (wav, flac, mp3, …)</span>
           <input type="file" id="rec-file">
           <audio id="upload-player" controls hidden></audio>
+          <p class="info">Want to test noise? Make a noisy version in the
+            <a href="/noise-lab" target="_blank" rel="noopener">Noise Lab ↗</a></p>
         </div>
-        <button type="button" id="run" class="primary big">Transcribe</button>
+        <p class="mix-chip" id="mix-chip" hidden></p>
+        <button type="button" id="run" class="primary big" title="Transcribe the chosen file">Transcribe</button>
         <div class="examples" id="examples" hidden></div>
       </div>
-
-      <details class="block accordion noise" id="noise-panel">
-        <summary>Add noise <span class="nz-state" id="nz-state"></span></summary>
-        <label class="check"><input type="checkbox" id="nz-on"> Mix noise into the input (before the model hears it)</label>
-        <p class="info adv">The Group 9 project's own noise: training noise the model learned from, and test-only noise
-          it never heard. Uploads are mixed exactly as on the test grid; live recordings continuously, at your speech level.</p>
-        <div class="nz-body" id="nz-body">
-          <div class="chips"><span class="chip-train">Training noise</span><span class="chip-test">Test-only noise</span></div>
-          <div class="radios">
-            <label class="radio"><input type="radio" name="nz-mode" value="manual" checked> Manual</label>
-            <label class="radio"><input type="radio" name="nz-mode" value="auto"> Automatic</label>
-          </div>
-          <p class="info" id="nz-auto-info" hidden>A random noise, level (0–20 dB SNR), room and phone line: a new one
-            every 5 seconds while recording live, or one per upload.</p>
-          <div class="presets" id="nz-presets"></div>
-          <div class="nz-grid">
-            <label class="title" for="nz-noise1">Noise</label>
-            <select id="nz-noise1"></select>
-            <div id="nz-esc1-row" hidden><label class="title" for="nz-esc1">ESC-50 sound</label><select id="nz-esc1"></select></div>
-            <div class="nz-snr"><span class="title">SNR <b id="nz-snr1-num">10 dB</b></span>
-              <div class="range"><span>−5</span><input type="range" id="nz-snr1" min="-5" max="20" step="1" value="10"
-                aria-label="Signal-to-noise ratio of the noise"><span>20</span></div></div>
-            <label class="title" for="nz-noise2">Second noise</label>
-            <select id="nz-noise2"></select>
-            <div id="nz-esc2-row" hidden><label class="title" for="nz-esc2">ESC-50 sound (second noise)</label><select id="nz-esc2"></select></div>
-            <div class="nz-snr" id="nz-snr2-row" hidden><span class="title">SNR, second noise <b id="nz-snr2-num">15 dB</b></span>
-              <div class="range"><span>−5</span><input type="range" id="nz-snr2" min="-5" max="20" step="1" value="15"
-                aria-label="Signal-to-noise ratio of the second noise"><span>20</span></div></div>
-            <label class="title" for="nz-room">Room</label>
-            <select id="nz-room"></select>
-            <label class="check"><input type="checkbox" id="nz-phone"> Phone line (8 kHz band)</label>
-            <div class="adv nz-seed"><label class="title" for="nz-seed">Seed (same seed = same noise clip)</label>
-              <input type="number" id="nz-seed" min="0" step="1" value="0"></div>
-          </div>
-          <p class="info" id="nz-now"></p>
-          <p class="info attribution">Noise: MUSAN (Snyder, Chen and Povey, 2015, CC BY 4.0), ESC-50 (Piczak, 2015,
-            CC BY-NC 3.0), room impulse responses (OpenSLR 28, Ko et al., 2017, Apache 2.0). Speech: LibriSpeech
-            (Panayotov et al., 2015, CC BY 4.0).</p>
-        </div>
-      </details>
 
       <p class="md" id="rec-status" role="status"></p>
       <p class="md" id="llm-status"></p>
@@ -134,42 +105,45 @@
 
     <!-- right: transcript, replay, correction -->
     <div class="col main">
-      <div class="block labeled">
+      <div class="block labeled c-blue">
         <span class="label">Transcript (working copy): click a word to replay / edit / undo</span>
         <div class="legend adv" id="legend"></div>
         <p class="info clean-only key"><span class="risk-high">likely wrong</span> <span class="risk-mid">check</span>
           <span class="g-applied">glossary</span> <span class="g-sugg">glossary suggestion</span> <span class="edited">edited</span></p>
         <div class="hl" id="transcript"></div>
       </div>
-      <p class="md" id="sel-info"></p>
-      <div class="block labeled">
+      <div class="block labeled c-mauve">
         <span class="label">♫ Replay</span>
         <audio id="rec-player" controls></audio>
-      </div>
-      <div class="block labeled heard" id="heard" hidden>
-        <span class="label">🎧 What the model heard</span>
-        <div class="heard-head">
-          <div class="snr-big"><span id="heard-snr">–</span><small>measured SNR</small></div>
-          <div class="heard-cond"><b id="heard-cond"></b><ul id="heard-parts"></ul>
-            <p class="info adv" id="heard-notes"></p></div>
-        </div>
-        <div class="players">
-          <label>Clean<audio id="heard-clean" controls preload="none"></audio></label>
-          <label>Noise<audio id="heard-noise" controls preload="none"></audio></label>
-          <label>Mix (transcribed)<audio id="heard-mix" controls preload="none"></audio></label>
-        </div>
-        <button type="button" class="secondary" id="heard-compare">Compare with the clean version</button>
-        <div id="heard-diff" class="diff" hidden></div>
       </div>
       <div class="row edit">
         <div class="block grow">
           <label class="title" for="edit">Correction for the selected word</label>
           <input type="text" id="edit" autocomplete="off">
           <div class="alts" id="alternatives"></div>
+          <p class="md" id="sel-info"></p>
         </div>
-        <button type="button" id="b-rep" class="secondary big">Replace</button>
-        <button type="button" id="b-del" class="secondary big">Delete</button>
-        <button type="button" id="b-rev" class="secondary big">Revert / undo</button>
+        <div class="edit-buttons">
+          <button type="button" id="b-rep" class="secondary big" title="Replace the selected word with the correction (Enter)">Replace</button>
+          <button type="button" id="b-del" class="secondary big" title="Delete the selected word">Delete</button>
+          <button type="button" id="b-rev" class="secondary big" title="Undo your change to the selected word">Revert / undo</button>
+        </div>
+      </div>
+      <!-- review queue: right under the correction row -->
+      <div class="col queue">
+        <span class="title clean-only">Review queue: click a row to replay it, then accept or reject</span>
+        <p class="info adv">Review queue: glossary / LLM changes and flagged words. Click a row to replay and select it: a
+          'whole term' row selects all its words, a '└ word' row only that word</p>
+        <div class="table">
+          <table>
+            <thead><tr><th>ref</th><th>time</th><th>type</th><th>heard</th><th>suggestion</th><th>score</th><th>status</th></tr></thead>
+            <tbody id="queue"></tbody>
+          </table>
+        </div>
+        <div class="row">
+          <button type="button" id="b-acc" class="primary big" title="Accept the suggestion for the selected row">✔ Accept selected (word or whole term)</button>
+          <button type="button" id="b-rej" class="secondary big" title="Reject the suggestion for the selected row">✘ Reject selected</button>
+        </div>
       </div>
       <details class="block accordion adv">
         <summary>Glossary details: status per term and the boosted decode</summary>
@@ -183,23 +157,6 @@
   </div>
 
   <div class="row bottom">
-    <!-- review queue -->
-    <div class="col queue">
-      <span class="title clean-only">Review queue: click a row to replay it, then accept or reject</span>
-      <p class="info adv">Review queue: glossary / LLM changes and flagged words. Click a row to replay and select it: a
-        'whole term' row selects all its words, a '└ word' row only that word</p>
-      <div class="table">
-        <table>
-          <thead><tr><th>ref</th><th>time</th><th>type</th><th>heard</th><th>suggestion</th><th>score</th><th>status</th></tr></thead>
-          <tbody id="queue"></tbody>
-        </table>
-      </div>
-      <div class="row">
-        <button type="button" id="b-acc" class="primary big">✔ Accept selected (word or whole term)</button>
-        <button type="button" id="b-rej" class="secondary big">✘ Reject selected</button>
-      </div>
-    </div>
-
     <!-- final transcript and export -->
     <div class="col final">
       <div class="block">
@@ -210,8 +167,8 @@
         <label class="title" for="final-tr" id="translation-title">Translation</label>
         <textarea id="final-tr" rows="6" readonly></textarea>
       </div>
-      <button type="button" id="b-exp" class="secondary big">Export TXT / SRT / JSON (+ recording)</button>
-      <div class="block labeled downloads">
+      <button type="button" id="b-exp" class="secondary big" title="Make TXT, SRT and JSON files (and the recording) to download">Export TXT / SRT / JSON (+ recording)</button>
+      <div class="block labeled downloads c-peach">
         <span class="label">🗎 Downloads</span>
         <ul id="downloads"></ul>
       </div>
@@ -223,6 +180,28 @@
     Speech recognition and translation run on local models; only the optional LLM step sends text
     (the transcript with its flagged words, their options and the glossary; never audio) to an outside service.</p>
 </main>
+
+<dialog id="help" class="help" aria-labelledby="help-title">
+  <form method="dialog"><button class="close" aria-label="Close" title="Close (Esc)">✕</button></form>
+  <h2 id="help-title">How to use ClearScribe</h2>
+  <ol class="steps">
+    <li><b>Glossary:</b> type the names you expect, one per line (optional).</li>
+    <li><b>Audio:</b> record (🎙 Live) or upload a file (📁 Upload, then Transcribe).</li>
+    <li><b>Review:</b> click a highlighted word to replay it and fix it: type a correction and Replace, or
+      Delete / Revert. Accept or reject the rows of the review queue.</li>
+    <li><b>Export</b> the transcript as TXT, SRT or JSON.</li>
+  </ol>
+  <h3>What the colours mean</h3>
+  <p class="help-legend"><span class="risk-high">likely wrong</span> <span class="risk-mid">check</span>
+    <span class="g-applied">glossary</span> <span class="g-sugg">glossary suggestion</span>
+    <span class="edited">edited</span> <span class="llm">LLM</span></p>
+  <h3>Noise</h3>
+  <p>Use the <a href="/noise-lab" target="_blank" rel="noopener">Noise Lab</a> to mix noise into speech, listen to it,
+    and transcribe the noisy version.</p>
+  <h3>More</h3>
+  <p><a href="/static/journey/index.html" target="_blank" rel="noopener">Project journey ↗</a>
+    {% if audio_demo %} · <a href="/audio-demo/" target="_blank" rel="noopener">Audio demo ↗</a>{% endif %}</p>
+</dialog>
 
 <script src="{{ url_for('static', filename='recorder.js') }}"></script>
 <script src="{{ url_for('static', filename='app.js') }}"></script>

@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio demo · Noise mixing · Group 9</title>
+<script>try{var t=localStorage.getItem("g9_theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="/static/theme.js"></script>
+<style>
+/* Group 9 design tokens (Catppuccin Latte / Frappe), as in ClearScribe and the Noise Lab; Auto / Light / Dark shared
+   through localStorage "g9_theme". */
+:root{--bg:#e6e9ef;--panel:#eff1f5;--ink:#4c4f69;--muted:#6c6f85;--line:#ccd0da;--accent:#137a80;--accent2:#b5480a;
+  --soft:#d3ebec;--warn:#b42318;--btn-ink:#fff;--test-bg:#fbe3d4;--test-ink:#b5480a;
+  --hero:linear-gradient(120deg,#137a80 0%,#1e66f5 55%,#8839ef 100%);--hero-ink:#fff;
+  --glow1:rgba(32,159,181,.20);--glow2:rgba(136,57,239,.14);--shadow:0 1px 2px rgba(76,79,105,.06),0 6px 18px rgba(76,79,105,.08)}
+:root[data-theme=dark]{--bg:#292c3c;--panel:#303446;--ink:#c6d0f5;--muted:#a5adce;--line:#414559;--accent:#81c8be;--accent2:#ef9f76;
+  --soft:rgba(129,200,190,.14);--warn:#e78284;--btn-ink:#232634;--test-bg:rgba(239,159,118,.14);--test-ink:#ef9f76;
+  --hero:linear-gradient(120deg,#2f6f6b 0%,#41558f 55%,#6a4b8f 100%);--hero-ink:#f2f4fb;
+  --glow1:rgba(129,200,190,.10);--glow2:rgba(202,158,230,.08);--shadow:0 1px 2px rgba(0,0,0,.25),0 6px 18px rgba(0,0,0,.18);color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#292c3c;--panel:#303446;--ink:#c6d0f5;--muted:#a5adce;--line:#414559;
+  --accent:#81c8be;--accent2:#ef9f76;--soft:rgba(129,200,190,.14);--warn:#e78284;--btn-ink:#232634;--test-bg:rgba(239,159,118,.14);
+  --test-ink:#ef9f76;--hero:linear-gradient(120deg,#2f6f6b 0%,#41558f 55%,#6a4b8f 100%);--hero-ink:#f2f4fb;
+  --glow1:rgba(129,200,190,.10);--glow2:rgba(202,158,230,.08);--shadow:0 1px 2px rgba(0,0,0,.25),0 6px 18px rgba(0,0,0,.18);color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  background:radial-gradient(1100px 420px at 8% -8%,var(--glow1),transparent 70%),radial-gradient(900px 420px at 95% -10%,var(--glow2),transparent 70%),var(--bg);min-height:100vh}
+header{background:var(--hero);color:var(--hero-ink);padding:22px 16px 18px;margin:12px;border-radius:18px;box-shadow:var(--shadow)}
+.top-links{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.top-links a,.top-links button{padding:5px 12px;border-radius:999px;font:600 13px system-ui,sans-serif;text-decoration:none;cursor:pointer;
+  color:var(--hero-ink);background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28)}
+.top-links a:hover,.top-links button:hover{background:rgba(255,255,255,.3)}
+header .in,main{max-width:1180px;margin:0 auto}
+header h1{margin:0 0 6px;font-size:28px}
+header p{margin:4px 0;color:var(--hero-ink);opacity:.9;max-width:900px}
+nav{position:sticky;top:0;z-index:5;background:var(--panel);box-shadow:var(--shadow)}
+nav .in{max-width:1180px;margin:0 auto;display:flex;gap:4px;overflow-x:auto;padding:6px 12px}
+nav a{white-space:nowrap;padding:7px 12px;border-radius:18px;color:var(--ink);text-decoration:none;font-size:14px}
+nav a:hover,nav a.on{background:var(--soft);color:var(--accent)}
+main{padding:8px 16px 60px}
+section{scroll-margin-top:60px}
+h2{margin:34px 0 6px;font-size:22px;color:var(--accent)}
+.lead{color:var(--muted);margin:0 0 14px;max-width:950px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+.card{background:var(--panel);border:0;box-shadow:var(--shadow);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.card h3{margin:0;font-size:15px}
+.card .ex{font-size:13px;color:var(--muted)}
+.spec{position:relative;cursor:pointer;border-radius:8px;overflow:hidden;background:#000;aspect-ratio:6.4/1.5}
+.spec img{width:100%;height:100%;display:block;object-fit:fill}
+.spec .bar{position:absolute;top:0;bottom:0;width:2px;background:#fff;left:0;display:none;box-shadow:0 0 4px #000}
+.spec .hint{position:absolute;right:6px;bottom:4px;font-size:11px;color:#fff;background:#0008;padding:1px 6px;border-radius:8px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+audio{width:100%;height:34px}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:5px 10px;font-size:13px;cursor:pointer;text-decoration:none;display:inline-flex;gap:6px;align-items:center}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.primary{background:linear-gradient(120deg,#137a80,#1a62b8);border-color:transparent;color:#fff}
+:root[data-theme=dark] .btn.primary{background:linear-gradient(120deg,#81c8be,#8caaee);color:var(--btn-ink)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .btn.primary{background:linear-gradient(120deg,#81c8be,#8caaee);color:var(--btn-ink)}}
+.tag{font-size:11px;padding:1px 8px;border-radius:10px;background:var(--soft);color:var(--accent)}
+.tag.test{background:var(--test-bg);color:var(--test-ink)}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0 14px}
+input[type=search]{padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);min-width:240px;font-size:14px}
+.box{background:var(--panel);border:0;box-shadow:var(--shadow);border-radius:14px;padding:14px 16px}
+.tscroll{overflow-x:auto}
+.snrbar{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:6px 0 2px}
+table{border-collapse:collapse;width:100%}
+.ladder{overflow-x:auto}
+.ladder table td,.ladder table th{border-bottom:1px solid var(--line);padding:6px;text-align:center;vertical-align:middle}
+.ladder th{font-size:13px;color:var(--muted);font-weight:600}
+.ladder td.k{text-align:left;font-weight:600;white-space:nowrap}
+.cell{display:flex;flex-direction:column;gap:4px;align-items:center;min-width:130px}
+.cell .spec{width:130px}
+.play{width:34px;height:34px;border-radius:50%;border:none;background:var(--hero);color:var(--hero-ink);font-size:14px;cursor:pointer}
+.play.on{background:var(--accent2);color:var(--btn-ink)}
+/* mixer */
+.mixer{display:grid;grid-template-columns:minmax(280px,380px) 1fr;gap:16px}
+@media (max-width:860px){.mixer{grid-template-columns:1fr}}
+.ctl{display:flex;flex-direction:column;gap:12px}
+.ctl label{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.ctl select,.ctl input[type=range]{width:100%}
+select{padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:14px}
+.val{font-weight:700;color:var(--ink)}
+canvas{width:100%;border-radius:10px;background:#000;display:block}
+.chk{flex-direction:row!important;align-items:center;gap:8px!important;color:var(--ink)!important}
+.big{font-size:30px;font-weight:800;color:var(--accent)}
+.up table td,.up table th{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;font-size:14px}
+.up th{color:var(--muted);font-size:13px}
+.ref{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:var(--soft);padding:8px 10px;border-radius:8px}
+footer{color:var(--muted);font-size:13px;text-align:center;padding:30px 16px}
+code{background:var(--soft);padding:1px 5px;border-radius:4px;font-size:13px}
+</style>
+</head>
+<body>
+<header><div class="in">
+<div class="top-links"><a href="/">← ClearScribe</a><a href="/noise-lab">Noise Lab</a>
+<a href="/static/journey/index.html">Project journey</a><button type="button" data-theme-button>◐ Auto</button></div>
+<h1>How noise is mixed into speech</h1>
+<p>Group 9 · Noise-robust speech recognition. Every sound on this page was made with the project's own functions
+(<code style="background:#ffffff22;color:#fff">src/group9_ds_ai_lab/data/noise.py</code>): <code style="background:#ffffff22;color:#fff">make_noise</code>, <code style="background:#ffffff22;color:#fff">mix_at_snr</code>, <code style="background:#ffffff22;color:#fff">reverberate</code>, <code style="background:#ffffff22;color:#fff">bandlimit</code>.</p>
+<p>Click any spectrogram to play it. Only one sound plays at a time.</p>
+</div></header>
+<nav><div class="in" id="nav"></div></nav>
+<main>
+
+<section id="snr">
+<h2>What SNR means</h2>
+<p class="lead"><b>SNR</b> (signal-to-noise ratio) compares the power of the speech with the power of the noise:
+SNR = 10·log<sub>10</sub>(speech power / noise power). Higher is easier.</p>
+<div class="box">
+<div class="row" style="justify-content:space-between"><b>Speech vs noise power</b><span id="snrtxt" class="val"></span></div>
+<input type="range" id="snrdemo" min="-5" max="30" value="5" step="1" style="width:100%">
+<div class="snrbar"><div id="sb1" style="background:var(--accent)"></div><div id="sb2" style="background:var(--accent2)"></div></div>
+<div class="row" style="justify-content:space-between;font-size:12px;color:var(--muted)"><span>■ speech</span><span>■ noise</span></div>
+<p class="ex" id="snrexp" style="margin:8px 0 0"></p>
+</div>
+</section>
+
+<div class="toolbar"><input type="search" id="q" placeholder="Filter clips, e.g. dog, 0 dB, reverb"><span class="ex" id="count"></span></div>
+<div id="sections"></div>
+
+<section id="ladder-sec">
+<h2>3. Every noise type at every loudness (SNR ladder)</h2>
+<p class="lead">Clip A mixed with each noise at 20, 10, 5, 0 and −5 dB. Training used 0–20 dB. Brown noise and ESC-50 never appear in training (held out).</p>
+<div class="ladder box"><table id="ladder"></table></div>
+</section>
+
+<section id="mixer-sec">
+<h2>7. Live mixer: make your own mix</h2>
+<p class="lead">Mixes in your browser with the same rule as <code>mix_at_snr</code>: each noise is scaled so its power sits exactly
+the chosen number of dB below the speech. Add a second noise, a real room, a phone line or a speed change, then download the mix as a WAV file to upload to the app.</p>
+<div class="mixer">
+<div class="box ctl">
+<label>Speech<select id="mSpeech"></select></label>
+<label>Noise 1<select id="mN1"></select></label>
+<label>Noise 1 SNR: <span class="val" id="mS1v"></span><input type="range" id="mS1" min="-5" max="30" value="5"></label>
+<label>Noise 2 (optional)<select id="mN2"></select></label>
+<label>Noise 2 SNR: <span class="val" id="mS2v"></span><input type="range" id="mS2" min="-5" max="30" value="12"></label>
+<label class="chk"><input type="checkbox" id="mRev"> Real room reverberation</label>
+<label class="chk"><input type="checkbox" id="mTel"> Telephone line (300–3,400 Hz)</label>
+<label>Speed<select id="mSpd"><option value="1">normal</option><option value="0.9">×0.9 (slower, lower)</option><option value="1.1">×1.1 (faster, higher)</option></select></label>
+<div class="row"><button class="btn primary" id="mPlay">▶ Play mix</button><button class="btn" id="mDl">⬇ Download WAV</button></div>
+<div class="ex">Overall SNR <span class="big" id="mTot">–</span></div>
+</div>
+<div class="box">
+<canvas id="mCan" width="900" height="300"></canvas>
+<p class="ex" style="margin:8px 0 0">Live spectrogram (0–8 kHz, low at the bottom). Speech shows as stacked bands (harmonics); white noise fills everything; brown noise only the bottom; the phone line cuts the top.</p>
+<div class="ref" id="mText" style="margin-top:8px"></div>
+</div>
+</div>
+</section>
+
+<section id="upload-sec" class="up">
+<h2>8. Files to upload to the app</h2>
+<p class="lead">Two test recordings the model never trained on, each in 18 versions. Upload one in the app (<i>Upload</i> tab),
+type the glossary first, then compare the transcript with the reference. All files are in the <code>app_upload/</code> folder.</p>
+<div id="uploads"></div>
+</section>
+
+</main>
+<footer>Group 9 · DS-AI Lab · Speech: LibriSpeech test-other (CC BY 4.0) · Noise: MUSAN (CC BY 4.0), ESC-50 (CC BY-NC 3.0), synthetic · Rooms: OpenSLR 28</footer>
+
+<script src="clips.js"></script>
+<script src="mixer_data.js"></script>
+<script>
+(function(){
+const $=s=>document.querySelector(s);
+/* ---------- SNR explainer ---------- */
+function snrDemo(){const v=+$('#snrdemo').value,r=Math.pow(10,v/10),s=r/(1+r)*100;
+ $('#sb1').style.width=s+'%';$('#sb2').style.width=(100-s)+'%';
+ $('#snrtxt').textContent=v+' dB';
+ $('#snrexp').textContent=v>=20?'Noise is quiet: speech is '+r.toFixed(0)+'× more powerful.':v>0?'Speech is '+r.toFixed(1)+'× more powerful than the noise.':v===0?'0 dB: the noise is exactly as powerful as the speech.':'Negative: the noise is '+(1/r).toFixed(1)+'× MORE powerful than the speech.';}
+$('#snrdemo').oninput=snrDemo;snrDemo();
+
+/* ---------- one player for everything ---------- */
+const player=new Audio();let curBtn=null,curBar=null,raf=0;
+function stopAll(){player.pause();if(curBtn){curBtn.classList.remove('on');curBtn.textContent='▶';}if(curBar)curBar.style.display='none';curBtn=curBar=null;cancelAnimationFrame(raf);}
+function playFile(file,btn,bar){
+ const same=player.dataset.f===file&&!player.paused; stopAll(); if(same)return;
+ stopMix(); player.src=file;player.dataset.f=file;player.play();
+ curBtn=btn;curBar=bar;if(btn){btn.classList.add('on');btn.textContent='■';}
+ const tick=()=>{if(curBar&&player.duration){curBar.style.display='block';curBar.style.left=(player.currentTime/player.duration*100)+'%';}raf=requestAnimationFrame(tick);};tick();}
+player.onended=stopAll;
+function specEl(c,hint){const d=document.createElement('div');d.className='spec';
+ d.innerHTML=`<img loading="lazy" src="${c.spec}" alt="spectrogram of ${c.label}"><div class="bar"></div>`+(hint?'<span class="hint">▶ click to play</span>':'');return d;}
+
+/* ---------- clip sections ---------- */
+const secs=[...new Set(CLIPS.map(c=>c.section))].filter(s=>!s.startsWith('3.'));
+const LEADS={
+'1. The original recordings':'Two LibriSpeech test recordings. The model never trained on them; both contain rare names, which is what the glossary in the app is for.',
+'2. The noises on their own':'Each noise played alone at the same loudness as the speech. Brown noise and the ESC-50 sounds are test-only: the model never heard them in training.',
+'4. Everyday sounds mixed with speech at 5 dB (ESC-50, held out)':'Eighteen environmental sound types, each mixed with clip A at 5 dB. None of these appear in training, so this is how the model copes with sounds it never heard.',
+'5. Room, phone and speed effects (no noise)':'Distortions that change the speech itself instead of adding a sound.',
+'6. Mixing several things together':'Real places have several sounds at once. Each layer is set against the speech on its own; the overall SNR is lower than any single layer. The last rows are random draws of the actual training augmenter.'};
+const wrap=$('#sections');const nav=[['snr','SNR']];
+secs.forEach((s,i)=>{const id='sec'+i;nav.push([id,s.replace(/^\d+\.\s*/,'').split(' (')[0].split(':')[0]]);
+ const sec=document.createElement('section');sec.id=id;sec.innerHTML=`<h2>${s}</h2><p class="lead">${LEADS[s]||''}</p><div class="grid"></div>`;
+ const g=sec.querySelector('.grid');
+ CLIPS.filter(c=>c.section===s).forEach(c=>{const k=document.createElement('div');k.className='card';k.dataset.q=(c.label+' '+c.expl+' '+c.tags.join(' ')).toLowerCase();
+  const test=c.tags.includes('test')||c.tags.includes('esc50')||/test only|unseen|held out/i.test(c.expl);
+  k.innerHTML=`<div class="row" style="justify-content:space-between"><h3>${c.label}</h3><span class="tag ${test?'test':''}">${test?'unseen in training':c.dur+' s'}</span></div>`;
+  const sp=specEl(c,true);k.appendChild(sp);
+  const row=document.createElement('div');row.className='row';
+  row.innerHTML=`<button class="play" aria-label="play">▶</button><a class="btn" href="${c.file}" download>⬇ FLAC</a><span class="ex">${c.dur} s</span>`;
+  k.appendChild(row);const ex=document.createElement('div');ex.className='ex';ex.textContent=c.expl;k.appendChild(ex);
+  const b=row.querySelector('.play');const go=()=>playFile(c.file,b,sp.querySelector('.bar'));b.onclick=go;sp.onclick=go;g.appendChild(k);});
+ wrap.appendChild(sec);
+ if(i===1){wrap.appendChild($('#ladder-sec'));}
+});
+nav.splice(3,0,['ladder-sec','SNR ladder']);nav.push(['mixer-sec','Live mixer'],['upload-sec','App upload files']);
+$('#nav').innerHTML=nav.map(([id,t])=>`<a href="#${id}">${t}</a>`).join('');
+
+/* ---------- SNR ladder table ---------- */
+const lad=CLIPS.filter(c=>c.section.startsWith('3.'));const kinds=[...new Set(lad.map(c=>c.tags[1]))];const snrs=['20','10','5','0','-5'];
+const KN={white:'White',pink:'Pink',brown:'Brown (unseen)',musan_noise:'MUSAN noise',musan_music:'MUSAN music',esc50:'ESC-50 (unseen)'};
+let h='<tr><th></th>'+snrs.map(s=>`<th>${s} dB</th>`).join('')+'</tr>';
+kinds.forEach(k=>{h+=`<tr><td class="k">${KN[k]||k}</td>`+snrs.map(s=>{const c=lad.find(x=>x.tags[1]===k&&x.tags[2]===s);return `<td><div class="cell" data-f="${c.file}"></div></td>`}).join('')+'</tr>';});
+$('#ladder').innerHTML=h;
+document.querySelectorAll('#ladder .cell').forEach(cell=>{const c=lad.find(x=>x.file===cell.dataset.f);const sp=specEl(c,false);
+ const r=document.createElement('div');r.className='row';r.innerHTML=`<button class="play">▶</button><a class="btn" href="${c.file}" download title="download">⬇</a>`;
+ cell.appendChild(sp);cell.appendChild(r);const b=r.querySelector('.play');const go=()=>playFile(c.file,b,sp.querySelector('.bar'));b.onclick=go;sp.onclick=go;});
+
+/* ---------- filter ---------- */
+function filt(){const q=$('#q').value.trim().toLowerCase();let n=0;document.querySelectorAll('#sections .card').forEach(k=>{const ok=!q||q.split(/\s+/).every(w=>k.dataset.q.includes(w));k.style.display=ok?'':'none';if(ok)n++;});
+ document.querySelectorAll('#sections section').forEach(s=>{if(s.id==='ladder-sec')return;const vis=[...s.querySelectorAll('.card')].some(k=>k.style.display!=='none');s.style.display=vis?'':'none';});
+ $('#count').textContent=q?n+' clips match':CLIPS.length+' clips · '+UPLOADS.length+' upload files';}
+$('#q').oninput=filt;filt();
+
+/* ---------- uploads ---------- */
+let u='';Object.entries(SOURCES).forEach(([k,s])=>{u+=`<div class="box" style="margin-bottom:14px"><h3 style="margin:0 0 6px">${s.title} · ${s.dur} s</h3>
+ <p class="ex" style="margin:0 0 6px">Type this glossary in the app before uploading: <b>${s.glossary}</b>. ${s.note}</p>
+ <div class="ref">${s.text}</div><div class="tscroll"><table style="margin-top:8px"><tr><th>File</th><th>Condition</th><th></th></tr>`+
+ UPLOADS.filter(x=>x.clip===k).map(x=>`<tr><td><code>${x.file.split('/').pop()}</code></td><td>${x.label}</td><td style="white-space:nowrap"><button class="btn up-play" data-f="${x.file}">▶ play</button> <a class="btn" href="${x.file}" download>⬇ download</a></td></tr>`).join('')+
+ `</table></div><p class="ex">Also in the folder: <code>reference.txt</code> (the true text) and <code>glossary.txt</code>.</p></div>`;});
+$('#uploads').innerHTML=u;
+document.querySelectorAll('.up-play').forEach(b=>b.onclick=()=>{const was=b.textContent;playFile(b.dataset.f,null,null);});
+
+/* ---------- live mixer ---------- */
+const M=window.MIXDATA;let ctx=null,nodes=[],an=null,bufs={},mixing=false,drawRaf=0;
+const sel=(id,opts,none)=>{$(id).innerHTML=(none?'<option value="">none</option>':'')+opts.map(([v,t])=>`<option value="${v}">${t}</option>`).join('');};
+sel('#mSpeech',Object.entries(M.speech).map(([k,v])=>[k,v.label]));
+const nopts=Object.entries(M.noise).map(([k,v])=>[k,v.label]);sel('#mN1',nopts);sel('#mN2',nopts,true);
+$('#mN1').value='esc50:rain';$('#mN2').value='';
+function b64buf(b){const s=atob(b),a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a.buffer;}
+async function getBuf(key,b64,c){c=c||ctx;const k=key+'@'+c.sampleRate;if(!bufs[k])bufs[k]=await c.decodeAudioData(b64buf(b64));return bufs[k];}
+function rmsOf(buf){const d=buf.getChannelData(0);let s=0;for(let i=0;i<d.length;i++)s+=d[i]*d[i];return Math.sqrt(s/d.length)+1e-12;}
+function updLabels(){$('#mS1v').textContent=$('#mS1').value+' dB';$('#mS2v').textContent=$('#mN2').value?$('#mS2').value+' dB':'(no second noise)';
+ const p1=Math.pow(10,-$('#mS1').value/10),p2=$('#mN2').value?Math.pow(10,-$('#mS2').value/10):0;$('#mTot').textContent=(10*Math.log10(1/(p1+p2))).toFixed(1)+' dB';
+ $('#mText').textContent='Reference: '+M.speech[$('#mSpeech').value].text;}
+['#mS1','#mS2','#mN2','#mSpeech'].forEach(i=>$(i).addEventListener('input',()=>{updLabels();if(mixing)startMix();}));
+['#mN1','#mRev','#mTel','#mSpd'].forEach(i=>$(i).addEventListener('change',()=>{if(mixing)startMix();}));updLabels();
+async function buildGraph(c,dest){
+ const sp=await getBuf('s'+$('#mSpeech').value,M.speech[$('#mSpeech').value].data,c);const rs=rmsOf(sp);const rate=+$('#mSpd').value;
+ const sum=c.createGain();sum.gain.value=0.6;let out=sum;const srcs=[];
+ const s=c.createBufferSource();s.buffer=sp;s.playbackRate.value=rate;
+ if($('#mRev').checked){const cv=c.createConvolver();cv.normalize=true;cv.buffer=await getBuf('rir',M.rir,c);
+  const g=c.createGain();g.gain.value=1.0;s.connect(cv);cv.connect(g);g.connect(sum);} else s.connect(sum);
+ srcs.push(s);
+ for(const [nid,sid] of [['#mN1','#mS1'],['#mN2','#mS2']]){const k=$(nid).value;if(!k)continue;const nb=await getBuf('n'+k,M.noise[k].data,c);
+  const n=c.createBufferSource();n.buffer=nb;n.loop=true;const g=c.createGain();g.gain.value=rs/(rmsOf(nb)*Math.pow(10,$(sid).value/20));n.connect(g);g.connect(sum);srcs.push(n);}
+ if($('#mTel').checked){const hp=c.createBiquadFilter();hp.type='highpass';hp.frequency.value=300;const lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3400;
+  const lp2=c.createBiquadFilter();lp2.type='lowpass';lp2.frequency.value=3400;out.connect(hp);hp.connect(lp);lp.connect(lp2);out=lp2;}
+ out.connect(dest);return {srcs,dur:sp.duration/rate,out};}
+function stopMix(){nodes.forEach(n=>{try{n.stop()}catch(e){}});nodes=[];mixing=false;$('#mPlay').textContent='▶ Play mix';cancelAnimationFrame(drawRaf);}
+async function startMix(){stopAll();if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();nodes.forEach(n=>{try{n.stop()}catch(e){}});
+ an=ctx.createAnalyser();an.fftSize=1024;an.smoothingTimeConstant=0;an.connect(ctx.destination);
+ const g=await buildGraph(ctx,an);nodes=g.srcs;const t0=ctx.currentTime+0.05;g.srcs.forEach(s=>s.start(t0));g.srcs.forEach(s=>s.stop(t0+g.dur));
+ g.srcs[0].onended=()=>{if(nodes===g.srcs)stopMix();};mixing=true;$('#mPlay').textContent='■ Stop';draw();}
+$('#mPlay').onclick=()=>mixing?stopMix():startMix();
+const can=$('#mCan'),cx=can.getContext('2d');cx.fillStyle='#000';cx.fillRect(0,0,can.width,can.height);
+function color(v){const t=v/255;const r=Math.min(255,Math.max(0,255*Math.min(1,t*1.8))),g=Math.max(0,255*(t-0.45)*1.8),b=Math.max(0,255*(t<0.4?t*1.6:1.1-t));return `rgb(${r|0},${g|0},${b|0})`;}
+function draw(){const bins=new Uint8Array(an.frequencyBinCount);const sr=ctx.sampleRate;const maxBin=Math.floor(8000/(sr/2)*bins.length);
+ const step=()=>{an.getByteFrequencyData(bins);const img=cx.getImageData(2,0,can.width-2,can.height);cx.putImageData(img,0,0);
+  const H=can.height;for(let y=0;y<H;y++){const b=Math.floor((1-y/H)*maxBin);cx.fillStyle=color(bins[b]);cx.fillRect(can.width-2,y,2,1);}
+  drawRaf=requestAnimationFrame(step);};step();}
+$('#mDl').onclick=async()=>{const btn=$('#mDl');btn.textContent='rendering…';
+ if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)();
+ const sp=await getBuf('s'+$('#mSpeech').value,M.speech[$('#mSpeech').value].data);const dur=sp.duration/(+$('#mSpd').value);
+ const oc=new OfflineAudioContext(1,Math.ceil(dur*16000),16000);const g=await buildGraph(oc,oc.destination);g.srcs.forEach(s=>{s.start(0);s.stop(dur);});
+ const r=await oc.startRendering();const d=r.getChannelData(0);let pk=0;for(const v of d)pk=Math.max(pk,Math.abs(v));const sc=pk>0?0.95/pk:1;
+ const wav=new DataView(new ArrayBuffer(44+d.length*2));const W=(o,s)=>{for(let i=0;i<s.length;i++)wav.setUint8(o+i,s.charCodeAt(i));};
+ W(0,'RIFF');wav.setUint32(4,36+d.length*2,true);W(8,'WAVE');W(12,'fmt ');wav.setUint32(16,16,true);wav.setUint16(20,1,true);wav.setUint16(22,1,true);
+ wav.setUint32(24,16000,true);wav.setUint32(28,32000,true);wav.setUint16(32,2,true);wav.setUint16(34,16,true);W(36,'data');wav.setUint32(40,d.length*2,true);
+ for(let i=0;i<d.length;i++)wav.setInt16(44+i*2,Math.max(-1,Math.min(1,d[i]*sc))*32767,true);
+ const n2=$('#mN2').value?'_'+$('#mN2').value.replace('esc50:','')+$('#mS2').value+'dB':'';
+ const name=`mix_clip${$('#mSpeech').value}_${$('#mN1').value.replace('esc50:','')}${$('#mS1').value}dB${n2}${$('#mRev').checked?'_reverb':''}${$('#mTel').checked?'_phone':''}${$('#mSpd').value!=='1'?'_speed'+$('#mSpd').value:''}.wav`;
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([wav],{type:'audio/wav'}));a.download=name;a.click();btn.textContent='⬇ Download WAV';};
+
+/* ---------- nav highlight ---------- */
+const links=[...document.querySelectorAll('#nav a')];
+addEventListener('scroll',()=>{let cur=links[0];links.forEach(a=>{const el=document.querySelector(a.getAttribute('href'));if(el&&el.getBoundingClientRect().top<120)cur=a;});links.forEach(a=>a.classList.toggle('on',a===cur));},{passive:true});
+})();
+</script>
+</body>
+</html>
