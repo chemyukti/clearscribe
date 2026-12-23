@@ -30,6 +30,13 @@ The page has the layout and colours of the Group 9 Gradio app: settings and audi
 the highlighted transcript with replay and correction on the right, and the review queue, final
 transcript and export below.
 
+The header links to two Group 9 pages that open in a new tab: the **Project journey**
+(`static/journey/`, twelve steps from the problem to the reproducible live demo, with interactive
+charts, a Clean / Detailed switch and light / dark themes) and the **Audio demo**
+(`static/audio_demo/`: what each noise and SNR sounds like, the effects and combinations, a mixer
+that downloads a WAV to upload here, and 36 ready-made noisy versions of two LibriSpeech test
+recordings with their reference text and glossary).
+
 **Clean view** (the switch at the top right, on by default and remembered by the browser) keeps
 only what is needed to transcribe and review: the glossary, its mode, translation, the audio, the
 transcript with a short colour key, the correction box, the review queue and the export. It hides the
@@ -54,14 +61,26 @@ slider and the glossary details. Switch it off to see every option.
      model's own word timings, or the loudness as a fallback) and runs each segment through the full
      pipeline, with 4 s of audio before and 1 s after it as context. The words not yet in a segment
      are shown grey ("listening…").
-   * **Background noise in the recording** (Live tab), to hear how the noise-robust model copes:
-     **Off**; **Manual**: pick a noise type (white, pink, brown, 50 Hz hum or crowd murmur) and a
-     signal-to-noise ratio from 0 to 20 dB; or **Automatic**: a random type and SNR in 0–20 dB (the
-     range the model was trained on) every 5 seconds. The browser mixes the noise into the
-     microphone signal, scaled to the speaker's running loudness, so the transcript, the replay and
-     the downloaded recording all contain it. It can be changed while recording; the line under the
-     controls shows the noise in use, the statistics line counts it, and the JSON export lists every
-     change in `added_noise` (`start` in seconds, `type`, `snr` in dB).
+   * **Add noise** (under the audio, for Live and Upload): mixes the Group 9 project's own noise
+     into the input *before the model hears it*, to show how the noise-robust model copes. Tick
+     **Mix noise into the input**, then choose a preset (Café music, Dog barking, Rain in a real room,
+     Phone call in traffic, Crying baby + music, Extreme: white noise 0 dB) or set it yourself: a
+     noise (green = **training** noise the model learned from: white, pink, MUSAN noise, MUSAN music;
+     peach = **test-only** noise it never heard: brown, ESC-50 everyday sounds, with a choice of the 50
+     ESC-50 sounds), its SNR from −5 to 20 dB, an optional second noise with its own SNR, a room
+     (simulated room = training, real measured room = test only) and a phone line (8 kHz band). The
+     seed (full view) picks the noise clip. **Automatic** draws a random noise, SNR (0–20 dB), room
+     and phone line: one per upload, or a new one every 5 seconds while recording live. Uploads are
+     mixed exactly as on the Group 9 test grid (whole file, exact SNR); live recordings continuously
+     at the speaker's running speech level (one noise stream, the room's tail carried into the next
+     second, a stateful phone filter). The noise can be changed while recording. The mixing is done
+     on the server by `g9noise/` (the project's `noise.py` and its noise mixer, unchanged).
+   * **What the model heard** (shown after a transcript made with noise): the condition (each change
+     with its start time for a live recording), the measured SNR, players for the **clean** input, the
+     **noise** alone and the **mix** the model transcribed, and **Compare with the clean version**,
+     which transcribes the clean audio too and marks the words the noise changed. The replay, the
+     word clips and the exported recording are then the mix; the statistics line and the JSON export
+     (`added_noise`) record the condition and SNR.
    * **📁 Upload** a file (wav, flac, ogg, mp3, up to 50 MB) and press **Transcribe**, or click one
      of the two **examples** (LibriSpeech test-clean, clean and with white noise at 5 dB; an empty
      glossary is filled with "Lady Vavasour, Talmash").
@@ -203,6 +222,13 @@ because they dropped whole sentences.
 The example recordings in `static/examples/` are from LibriSpeech test-clean (CC BY 4.0); the
 noisy one has white noise added at 5 dB SNR.
 
+Added noise and the audio demo: MUSAN noise and music (Snyder, Chen and Povey, 2015; CC BY 4.0),
+ESC-50 (Piczak, 2015; CC BY-NC 3.0, so non-commercial use only), room impulse responses from
+OpenSLR 28 (Ko et al., 2017; Apache 2.0), synthetic white / pink / brown noise, speech from
+LibriSpeech (Panayotov et al., 2015; CC BY 4.0). The attribution is also shown in the Add noise
+panel; `g9noise/LICENSES.md` has the full text. The noise banks are read from `g9noise/noise_pack/`,
+or from the folder named by `G9_NOISE_DIR`; without them only the synthetic noises are offered.
+
 ## Layout
 
 ```
@@ -216,12 +242,16 @@ clearscribe_app/
   live.py              live microphone sessions: segmentation and incremental transcription
   llm.py               optional LLM correction (Claude or OpenRouter)
   translate.py         OPUS-MT translation with glossary-name protection
+  noise.py             added noise: settings, upload and live mixing, the "what the model heard" store
+  g9noise/             the Group 9 noise functions and mixer, and the noise banks (noise_pack/)
   app.py               Flask routes
   download_models.py   pre-download every model and the unigram table
   assets/              the word-error detector
   tools/               export_detector.py (scikit-learn model -> assets/error_detector.npz)
   templates/, static/  page, recorder, UI and example recordings
-tests/test_clearscribe_app.py, tests/test_clearscribe_app_features.py
+  static/journey/      the Project journey page
+  static/audio_demo/   the noise audio demo page and its recordings
+tests/test_clearscribe_app.py, tests/test_clearscribe_app_features.py, tests/test_clearscribe_app_noise.py
 ```
 
 ## HTTP API
@@ -230,16 +260,21 @@ tests/test_clearscribe_app.py, tests/test_clearscribe_app_features.py
 |---|---|
 | `GET /` | the web page |
 | `GET /api/config` | speech model, languages, limits, flag threshold, risk model, LLM status, examples |
-| `POST /api/transcribe` | form fields `audio` (file), `glossary` (text), `mode` (`apply` or `suggest`) and `aggressive` (`1`); returns words with timings, confidences, error risk, flags, alternatives, glossary matches (with parts), term status, the boosted decode and timings |
-| `POST /api/live` | form fields `glossary`, `mode`, `aggressive`; opens a live session and returns its (empty) result with `live.id` |
+| `POST /api/transcribe` | form fields `audio` (file), `glossary` (text), `mode` (`apply` or `suggest`), `aggressive` (`1`) and optionally `noise` (JSON `{"noise1", "esc1", "snr1", "noise2", "esc2", "snr2", "room", "phone", "seed"}`, which adds `heard`); returns words with timings, confidences, error risk, flags, alternatives, glossary matches (with parts), term status, the boosted decode and timings |
+| `POST /api/live` | form fields `glossary`, `mode`, `aggressive`, `noise`; opens a live session and returns its (empty) result with `live.id` |
 | `POST /api/live/<id>/audio` | body: raw 16-bit little-endian mono PCM at 16 kHz (at most 30 s); `?final=1` transcribes the rest and ends the session. Returns the transcript so far (same fields as `/api/transcribe`) and `live.partial`, the preview of words not yet in a segment |
+| `POST /api/live/<id>/noise` | JSON `{"noise": {...}}` (or `{"noise": {"on": false}}`): the noise mixed into the live recording from now on |
+| `GET /api/noise/options` | the noises (with `role` training / test only), rooms, ESC-50 sounds and presets |
+| `GET /api/heard/<id>/<clean\|noise\|mix>.wav` | the audio of a transcript made with added noise (kept 30 minutes) |
+| `POST /api/heard/<id>/compare` | transcribes the clean and the noisy version; returns both texts and the word diff |
 | `DELETE /api/live/<id>` | ends a live session without transcribing the rest |
 | `POST /api/llm` | JSON `{"words": [{"text", "risk", "alternatives", "locked"}], "segments": [{"first", "last"}], "glossary": [...], "threshold": 0.5}`; returns `{"fixes": [{"i", "old", "new", "source"}], "asked", "status"}` |
 | `POST /api/translate` | JSON `{"texts": [...], "lang": "hi", "keep": [glossary words]}`; returns `{"translations": [...]}` |
 
 ## Tests
 
-`tests/test_clearscribe_app.py` and `tests/test_clearscribe_app_features.py` (run with
+`tests/test_clearscribe_app.py`, `tests/test_clearscribe_app_features.py` and
+`tests/test_clearscribe_app_noise.py` (run with
 `python -m pytest` from the repository root) cover forced alignment, glossary prediction and
 integration, apply/suggest modes, aggressive spotting, word-wise parts, flagged-word alternatives,
 the word-error detector (against the original model's outputs), live sessions, LLM prompt and reply

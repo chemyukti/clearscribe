@@ -147,7 +147,6 @@ let threshold = 0.5;                // flag sensitivity (error risk at which a w
 let recording = null;               // {blob, name} of the audio behind the transcript
 let upload = null;                  // {blob, name} in the upload slot, waiting for "Transcribe"
 let live = null;                    // the live recording in progress
-let noiseUsed = null;               // the background noise added to the live recording, if any
 let llmAsked = false;               // the LLM has seen this transcript
 let exported = false;               // the downloads list is shown (and kept up to date)
 let sel = null;                     // {kind: "word", i} | {kind: "match", id} | {kind: "group", gid}
@@ -225,6 +224,7 @@ function clearReview() {
 
 function showResult(data) {
   R = data;
+  showHeard(R.heard);
   R.glossary_matches.forEach((m) => { if (!matchState.has(m.id)) matchState.set(m.id, m.status); });
   renderAll();
 }
@@ -259,18 +259,20 @@ function setUpload(blob, name) {
 async function transcribeAudio(blob, name) {
   const status = $("#rec-status");
   if (live) return;
-  noiseUsed = null;
   setStatus(status, "Transcribing… long recordings take a while.");
   $("#rec-mic").disabled = true;
   busy(true);
   try {
     const fd = glossaryForm();
+    const noise = noiseSettings(true);
+    if (noise) fd.append("noise", JSON.stringify(noise));
     fd.append("audio", blob, name);
     const data = await api("/api/transcribe", fd);
     clearReview();
     translations.clear();
     setRecording(blob, name);
     showResult(data);
+    await useHeardMix();
     if (!R.words.length) setStatus(status, "No speech was found in this recording.");
     else if ($("#use-llm").checked) {
       setStatus(status, "Transcript ready; waiting for the LLM…");
@@ -317,7 +319,6 @@ $("#rec-delete").addEventListener("click", () => {
   if (live) stopLive(true);
   R = null;
   recording = null;
-  noiseUsed = null;
   exported = false;
   clearReview();
   translations.clear();
@@ -329,31 +330,6 @@ $("#rec-delete").addEventListener("click", () => {
 });
 
 // ---------- live microphone ----------
-const noiseMode = () => document.querySelector("input[name=noise]:checked").value;
-const noiseName = (type) => (NoiseMixer.TYPES[type] || type).replace(/ \(.*\)$/, "");
-
-function applyNoise(mixer = live && live.rec.noise) {
-  const mode = noiseMode();
-  $("#noise-manual").hidden = mode !== "manual";
-  $("#noise-auto").hidden = mode !== "auto";
-  $("#noise-snr-num").textContent = `${$("#noise-snr").value} dB`;
-  if (mixer) mixer.set(mode, $("#noise-type").value, $("#noise-snr").value);
-  else showNoise(null);
-}
-
-function showNoise(entry) {
-  const now = $("#noise-now");
-  if (entry && entry.type) now.textContent = `Now adding ${noiseName(entry.type)} at ${entry.snr} dB SNR.`;
-  else if (noiseMode() === "off") now.textContent = "";
-  else now.textContent = "The noise is added while you record; the replay and the download include it.";
-}
-
-$("#noise-type").replaceChildren(...Object.entries(NoiseMixer.TYPES).map(([v, label]) =>
-  el("option", { value: v, text: label })));
-$("#noise-type").value = "pink";
-document.querySelectorAll("input[name=noise]").forEach((r) => r.addEventListener("change", () => applyNoise()));
-$("#noise-type").addEventListener("change", () => applyNoise());
-$("#noise-snr").addEventListener("input", () => applyNoise());
 
 const LIVE_PIECE_BYTES = 2 * 16000 * 25;   // the server takes at most 30 s per request
 
@@ -386,14 +362,13 @@ function liveTick() {
 async function startLive() {
   const status = $("#rec-status");
   const rec = new Recorder();
-  rec.onready = (mixer) => {
-    mixer.onchange = showNoise;
-    applyNoise(mixer);
-  };
   try { await rec.start(); } catch (err) { setStatus(status, micError(err), true); return; }
   let data;
+  const fd = glossaryForm();
+  const noise = noiseSettings(true);
+  if (noise) fd.append("noise", JSON.stringify(noise));
   try {
-    data = await api("/api/live", glossaryForm());
+    data = await api("/api/live", fd);
   } catch (err) {
     await rec.stop();
     setStatus(status, err.message, true);
@@ -403,9 +378,10 @@ async function startLive() {
   translations.clear();
   recording = null;
   clearPlayer($("#rec-player"));
-  noiseUsed = rec.noise.log;
   live = { rec, sid: data.live.id, busy: false, cancelled: false };
   live.timer = setInterval(liveTick, 1000);
+  showNoiseNow(noise);
+  if (noise && noiseAuto()) live.noiseTimer = setInterval(() => liveNoise(noiseSettings(true)), NOISE_AUTO_S * 1000);
   live.clock = setInterval(() => { $("#rec-clock").textContent = `Recording ${clock(rec.seconds)}`; }, 200);
   const button = $("#rec-mic");
   button.replaceChildren(el("span", { class: "square" }), " Stop");
@@ -420,6 +396,8 @@ async function stopLive(cancel = false) {
   if (!session) return;
   clearInterval(session.timer);
   clearInterval(session.clock);
+  clearInterval(session.noiseTimer);
+  showNoiseNow(null);
   session.cancelled = cancel;
   const button = $("#rec-mic");
   button.replaceChildren(el("span", { class: "dot" }), " Record");
@@ -428,7 +406,6 @@ async function stopLive(cancel = false) {
   await session.rec.stop();
   if (cancel) {
     live = null;
-    showNoise(null);
     fetch(`/api/live/${session.sid}`, { method: "DELETE" }).catch(() => {});
     busy(false);
     return;
@@ -439,6 +416,7 @@ async function stopLive(cancel = false) {
     while (session.busy) await new Promise((r) => setTimeout(r, 100));
     await liveSend(true);
     setRecording(session.rec.wav(), "recording.wav");
+    await useHeardMix();
     live = null;
     renderAll();
     if (!R || !R.words.length) setStatus($("#rec-status"), "No speech was found in this recording.");
@@ -455,11 +433,173 @@ async function stopLive(cancel = false) {
     live = null;
     button.disabled = false;
     busy(false);
-    showNoise(null);
   }
 }
 
 $("#rec-mic").addEventListener("click", () => (live ? stopLive() : startLive()));
+
+// ---------- added noise (the Group 9 training / test noise, mixed in on the server) ----------
+const NOISE_AUTO_S = 5;            // automatic mode: a new noise every 5 s while recording live
+let NOISE = null;                  // the choices from /api/noise/options
+const noiseAuto = () => document.querySelector("input[name=nz-mode]:checked").value === "auto";
+const pickOne = (xs) => xs[Math.floor(Math.random() * xs.length)];
+
+function fillSelect(sel, items) {
+  sel.replaceChildren(...items.map((o) => el("option", { value: o.value }, o.label)));
+}
+
+// The panel's settings, or null when no noise is mixed in. With fresh=true the automatic mode draws a new one.
+function noiseSettings(fresh = false) {
+  if (!NOISE || !$("#nz-on").checked) return null;
+  if (noiseAuto()) {
+    if (!fresh) return null;
+    const kinds = NOISE.noises.filter((n) => n.value !== "none");
+    const s = { noise1: pickOne(kinds).value, snr1: Math.round(Math.random() * 20),
+      room: Math.random() < 0.3 ? pickOne(NOISE.rooms).value : "none", phone: Math.random() < 0.2,
+      seed: Math.floor(Math.random() * 1e6) };
+    if (s.noise1 === "esc50") s.esc1 = pickOne(NOISE.esc50).value;
+    return s;
+  }
+  const s = { noise1: $("#nz-noise1").value, esc1: $("#nz-esc1").value, snr1: +$("#nz-snr1").value,
+    noise2: $("#nz-noise2").value, esc2: $("#nz-esc2").value, snr2: +$("#nz-snr2").value,
+    room: $("#nz-room").value, phone: $("#nz-phone").checked, seed: +$("#nz-seed").value || 0 };
+  const active = s.noise1 !== "none" || s.noise2 !== "none" || s.room !== "none" || s.phone;
+  return active ? s : null;
+}
+
+function describeNoise(s) {
+  if (!s) return "";
+  const name = (v, cat) => (v === "esc50" && cat && cat !== "any" ? `ESC-50 ${cat.replace(/_/g, " ")}`
+    : (NOISE.noises.find((n) => n.value === v) || { label: v }).label.replace(/^.*· /, ""));
+  const parts = [];
+  if (s.noise1 !== "none") parts.push(`${name(s.noise1, s.esc1)} at ${s.snr1} dB`);
+  if (s.noise2 && s.noise2 !== "none") parts.push(`${name(s.noise2, s.esc2)} at ${s.snr2} dB`);
+  if (s.room && s.room !== "none") parts.push(s.room === "train" ? "simulated room" : "real room");
+  if (s.phone) parts.push("phone line");
+  return parts.join(" + ");
+}
+
+function showNoiseNow(s) {
+  const text = s ? `Mixing in: ${describeNoise(s)}.` : "";
+  $("#nz-now").textContent = live && s ? `Now ${text.charAt(0).toLowerCase()}${text.slice(1)}` : "";
+}
+
+let noiseSent = "";
+async function liveNoise(s) {
+  if (!live) return;
+  const body = JSON.stringify(s || { on: false });
+  if (body === noiseSent) return;
+  noiseSent = body;
+  try {
+    await api(`/api/live/${live.sid}/noise`, { noise: s || { on: false } });
+    showNoiseNow(s);
+  } catch { /* the recording ended */ }
+}
+
+function noisePanel() {
+  const on = $("#nz-on").checked;
+  $("#nz-body").classList.toggle("off", !on);
+  const auto = noiseAuto();
+  $("#nz-auto-info").hidden = !auto;
+  document.querySelectorAll("#nz-presets, .nz-grid").forEach((n) => { n.hidden = auto; });
+  $("#nz-esc1-row").hidden = $("#nz-noise1").value !== "esc50";
+  $("#nz-esc2-row").hidden = $("#nz-noise2").value !== "esc50";
+  $("#nz-snr2-row").hidden = $("#nz-noise2").value === "none";
+  $("#nz-snr1-num").textContent = `${$("#nz-snr1").value} dB`;
+  $("#nz-snr2-num").textContent = `${$("#nz-snr2").value} dB`;
+  const s = noiseSettings();
+  $("#nz-state").textContent = !on ? "" : auto ? "· automatic" : s ? `· ${describeNoise(s)}` : "";
+  if (live && !auto) liveNoise(s);
+  else if (live && auto && !live.noiseTimer && on) {
+    liveNoise(noiseSettings(true));
+    live.noiseTimer = setInterval(() => liveNoise(noiseSettings(true)), NOISE_AUTO_S * 1000);
+  }
+  if (live && (!on || !auto) && live.noiseTimer) { clearInterval(live.noiseTimer); live.noiseTimer = null; }
+  if (live && !on) liveNoise(null);
+}
+
+function applyPreset(p) {
+  const set = (id, v) => { $(id).value = v; };
+  set("#nz-noise1", p.noise1 || "none"); set("#nz-esc1", p.esc1 || "any"); set("#nz-snr1", p.snr1 ?? 10);
+  set("#nz-noise2", p.noise2 || "none"); set("#nz-esc2", p.esc2 || "any"); set("#nz-snr2", p.snr2 ?? 15);
+  set("#nz-room", p.room || "none");
+  $("#nz-phone").checked = !!p.phone;
+  $("#nz-on").checked = true;
+  document.querySelector("input[name=nz-mode][value=manual]").checked = true;
+  noisePanel();
+}
+
+fetch("/api/noise/options").then((r) => (r.ok ? r.json() : null)).then((opts) => {
+  if (!opts) { $("#noise-panel").hidden = true; return; }
+  NOISE = opts;
+  const noises = opts.noises.map((n) => ({ ...n, label: n.label }));
+  fillSelect($("#nz-noise1"), noises);
+  fillSelect($("#nz-noise2"), noises);
+  fillSelect($("#nz-esc1"), opts.esc50);
+  fillSelect($("#nz-esc2"), opts.esc50);
+  fillSelect($("#nz-room"), opts.rooms);
+  [$("#nz-noise1"), $("#nz-noise2")].forEach((sel) => [...sel.options].forEach((o) => {
+    const n = opts.noises.find((x) => x.value === o.value);
+    if (n && n.role) o.className = n.role === "training" ? "opt-train" : "opt-test";
+  }));
+  $("#nz-presets").replaceChildren(...Object.entries(opts.presets).map(([name, p]) =>
+    el("button", { type: "button", class: "preset", onclick: () => applyPreset(p) }, name)));
+  noisePanel();
+}).catch(() => { $("#noise-panel").hidden = true; });
+
+["#nz-on", "#nz-noise1", "#nz-noise2", "#nz-esc1", "#nz-esc2", "#nz-room", "#nz-phone", "#nz-seed"]
+  .forEach((id) => $(id).addEventListener("change", noisePanel));
+["#nz-snr1", "#nz-snr2"].forEach((id) => {
+  $(id).addEventListener("input", () => { $(`${id}-num`).textContent = `${$(id).value} dB`; });
+  $(id).addEventListener("change", noisePanel);
+});
+document.querySelectorAll("input[name=nz-mode]").forEach((r) => r.addEventListener("change", noisePanel));
+
+// With added noise, the replay, the word clips and the exported recording are the mix the model heard.
+async function useHeardMix() {
+  if (!R || !R.heard) return;
+  try {
+    const res = await fetch(R.heard.audio.mix);
+    if (res.ok) setRecording(await res.blob(), "recording_with_noise.wav");
+  } catch { /* keep the clean recording */ }
+}
+
+// "What the model heard": the clean input, the noise and the mix the model transcribed.
+function showHeard(h) {
+  const box = $("#heard");
+  box.hidden = !h;
+  if (!h || box.dataset.id === h.id) return;
+  box.dataset.id = h.id;
+  $("#heard-snr").textContent = h.snr_db == null ? "–" : `${h.snr_db.toFixed(1)} dB`;
+  $("#heard-cond").textContent = h.condition;
+  $("#heard-parts").replaceChildren(...(h.parts.length > 1 ? h.parts.map((p) =>
+    el("li", {}, `from ${clock(p.start)}: ${p.condition}`)) : []));
+  $("#heard-notes").textContent = h.notes.length ? `Sources: ${h.notes.join("; ")}` : "";
+  for (const k of ["clean", "noise", "mix"]) $(`#heard-${k}`).src = h.audio[k];
+  $("#heard-diff").hidden = true;
+  $("#heard-compare").disabled = false;
+}
+
+$("#heard-compare").addEventListener("click", async () => {
+  const box = $("#heard");
+  const btn = $("#heard-compare");
+  const out = $("#heard-diff");
+  btn.disabled = true;
+  out.hidden = false;
+  out.replaceChildren("Transcribing the clean version…");
+  try {
+    const d = await api(`/api/heard/${box.dataset.id}/compare`, {});
+    const words = d.ops.flatMap((o) => (o.op === "equal" ? [el("span", {}, `${o.clean} `)] : [
+      o.clean ? el("del", { title: "clean" }, o.clean) : "", o.noisy ? el("ins", { title: "with noise" }, o.noisy) : "", " "]));
+    out.replaceChildren(
+      el("p", { class: "info" }, `The noise changed ${d.changed} of ${d.words} words (${d.changed_pct} %). `
+        + "Struck through: the clean transcript; underlined: what the model heard with the noise."),
+      el("p", { class: "diff-text" }, words));
+  } catch (err) {
+    out.replaceChildren(err.message);
+    btn.disabled = false;
+  }
+});
 
 // ---------- review state ----------
 const applied = (m) => ["integrated", "accepted"].includes(matchState.get(m.id));
@@ -916,9 +1056,8 @@ function renderStats() {
     [b("edits"), ` ${edits}`], [b("segments"), ` ${R.segments.length}`]];
   if (rtf != null) parts.push([`real-time factor ${rtf.toFixed(2)}`]);
   if (R.live && live) parts.push([b("live"), ` ${clock(R.live.transcribed)} transcribed`]);
-  const noises = (noiseUsed || []).filter((n) => n.type);
-  if (noises.length === 1) parts.push([b("added noise"), ` ${noiseName(noises[0].type)} at ${noises[0].snr} dB`]);
-  else if (noises.length) parts.push([b("added noise"), ` ${noises.length} changes`]);
+  if (R.heard) parts.push([b("added noise"), ` ${R.heard.condition}`,
+    R.heard.snr_db != null ? ` (measured SNR ${R.heard.snr_db.toFixed(1)} dB)` : ""]);
   $("#rec-stats").replaceChildren(...parts.flatMap((p, k) => [k ? " · " : null, ...p]).filter((x) => x != null));
 }
 
@@ -946,7 +1085,8 @@ function exportJson() {
     })),
     terms: R.terms,
     timing: R.timing,
-    added_noise: noiseUsed && noiseUsed.length ? noiseUsed : null,
+    added_noise: R.heard ? { condition: R.heard.condition, snr_db: R.heard.snr_db, parts: R.heard.parts,
+      notes: R.heard.notes } : null,
   };
 }
 

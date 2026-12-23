@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project journey · Group 9</title>
+<style>
+:root{--page:#e6e9ef;--card:#eff1f5;--inset:#e6e9ef;--ink:#4c4f69;--muted:#6c6f85;--line:#ccd0da;
+  --teal:#137a80;--teal-soft:#d3ebec;--green-ink:#2f7a1f;--green-soft:#dcefd6;--peach-ink:#b5480a;--peach-soft:#fbe3d4;
+  --btn-ink:#fff;--grid:rgba(76,79,105,.12)}
+:root[data-theme=dark]{--page:#292c3c;--card:#303446;--inset:#292c3c;--ink:#c6d0f5;--muted:#a5adce;--line:#414559;
+  --teal:#81c8be;--teal-soft:rgba(129,200,190,.14);--green-ink:#a6d189;--green-soft:rgba(166,209,137,.13);
+  --peach-ink:#ef9f76;--peach-soft:rgba(239,159,118,.14);--btn-ink:#232634;--grid:rgba(198,208,245,.12)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--page:#292c3c;--card:#303446;--inset:#292c3c;--ink:#c6d0f5;
+  --muted:#a5adce;--line:#414559;--teal:#81c8be;--teal-soft:rgba(129,200,190,.14);--green-ink:#a6d189;
+  --green-soft:rgba(166,209,137,.13);--peach-ink:#ef9f76;--peach-soft:rgba(239,159,118,.14);--btn-ink:#232634;
+  --grid:rgba(198,208,245,.12)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 Inter,"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:16px}
+.top{display:flex;justify-content:flex-end;gap:8px;margin-bottom:8px}
+.pill{border:none;background:var(--card);color:var(--ink);border-radius:999px;padding:7px 14px;font:600 13.5px/1 inherit;cursor:pointer}
+.pill[aria-pressed=true]{background:var(--teal);color:var(--btn-ink)}
+.hero{background:var(--card);border-radius:18px;padding:22px 24px;margin-bottom:12px}
+.eyebrow{font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;font-weight:600;color:var(--teal)}
+h1{font-size:30px;line-height:1.15;letter-spacing:-.02em;margin:6px 0}
+.sub{color:var(--muted);margin:0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:14px 0 8px}
+.kpi{background:var(--card);border-radius:14px;padding:12px 16px}.hero .kpi{background:var(--inset)}
+.kv{font-size:24px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.kl{font-weight:600;font-size:13px;margin-top:4px}.ks{font-size:12px;color:var(--muted)}
+.stepper{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.stepper button{border:none;background:var(--card);color:var(--muted);border-radius:999px;padding:7px 14px;font:500 13.5px/1 inherit;cursor:pointer}
+.stepper button:hover{background:var(--teal-soft);color:var(--ink)}
+.stepper button[aria-current=step]{background:var(--teal);color:var(--btn-ink)}
+.bar{height:4px;background:var(--card);border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:var(--teal);transition:width .3s}
+.count{font-size:12px;color:var(--muted);margin:6px 2px 4px}
+.head{display:flex;gap:16px;align-items:center;margin:14px 0 4px}
+.num{width:54px;height:54px;border-radius:16px;background:var(--card);color:var(--teal);display:grid;place-items:center;font-size:21px;font-weight:700;flex:none}
+.tag{font-size:11.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+h2{margin:0;font-size:24px;letter-spacing:-.02em}
+.q{color:var(--muted);margin:4px 0 0}
+.flow{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.node{background:var(--card);border-radius:12px;padding:8px 12px;display:flex;flex-direction:column}
+.node b{font-size:14px}.node small{font-size:12px;color:var(--muted)}.arrow{align-self:center;color:var(--muted)}
+.card{background:var(--card);border-radius:16px;padding:14px;margin:10px 0}
+.controls{display:flex;flex-wrap:wrap;gap:6px 14px;margin-bottom:8px;font-size:13.5px}
+.controls label{display:inline-flex;gap:5px;align-items:center;background:var(--inset);border-radius:999px;padding:4px 10px;cursor:pointer}
+.chartbox{position:relative;height:340px}
+.take{background:var(--teal-soft);border-radius:14px;padding:12px 16px;margin:14px 0 6px}
+details.more{background:var(--card);border-radius:14px;padding:10px 14px;margin-top:10px}
+details.more summary{cursor:pointer;font-weight:600}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px;margin-top:10px}
+figure{margin:0;background:var(--card);border-radius:14px;padding:8px}
+figure img{width:100%;max-height:460px;object-fit:contain;background:#fff;border-radius:8px;cursor:zoom-in}
+figcaption{font-size:13.5px;font-weight:600;margin:6px 2px 0}figcaption span{display:block;font:11.5px ui-monospace,Consolas,monospace;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}th,td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600}.tablewrap{overflow-x:auto}
+.split{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin:12px 0}
+.col{background:var(--card);border-radius:14px;padding:14px}.col h4{margin:0 0 6px}
+.col.train h4{color:var(--green-ink)}.col.val h4{color:var(--teal)}.col.test h4{color:var(--peach-ink)}
+.chip{display:inline-block;background:var(--inset);border-radius:999px;padding:3px 10px;font-size:12.5px;margin:3px 4px 3px 0}
+.col p{font-size:13.5px;color:var(--muted);margin:8px 0 0}
+.objs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.obj{background:var(--card);border-radius:12px;padding:9px 13px;font-size:13.5px}
+.obj b{color:var(--teal);margin-right:6px}
+.badge{font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;margin-left:6px;text-transform:uppercase}
+.ok{background:var(--green-soft);color:var(--green-ink)}.warn{background:var(--peach-soft);color:var(--peach-ink)}
+.objgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-top:10px}
+.objcard{background:var(--inset);border-radius:12px;padding:12px;font-size:13px}.objcard i{font-style:normal;font-weight:600}
+.players{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.players div{font-size:13px;font-weight:600}
+audio{width:100%;margin-top:4px}
+.links a{display:inline-block;background:var(--teal);color:var(--btn-ink);text-decoration:none;font-weight:600;border-radius:12px;padding:9px 16px;margin:4px 8px 4px 0}
+.nav{display:flex;gap:10px;margin-top:16px}.nav button{flex:1;border:none;border-radius:12px;padding:11px;font:600 15px/1 inherit;cursor:pointer;background:var(--card);color:var(--ink)}
+.nav .next{background:var(--teal);color:var(--btn-ink)}
+body:not(.detailed) .detail{display:none!important}
+.zoom{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;z-index:9;cursor:zoom-out}
+.zoom img{max-width:95vw;max-height:95vh;background:#fff;border-radius:8px}
+@media (max-width:640px){.figs{grid-template-columns:1fr}h1{font-size:24px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <button class="pill" id="detailBtn" aria-pressed="false">Detailed view</button>
+    <button class="pill" id="themeBtn">Light / dark</button>
+  </div>
+  <div class="hero">
+    <div class="eyebrow">Group 9 · DS &amp; AI Lab</div>
+    <h1>From noisy audio to a trustworthy transcript</h1>
+    <p class="sub detail">The whole project in 12 steps; every chart and number comes from the result files.</p>
+    <div class="kpis" id="heroKpis"></div>
+  </div>
+  <div class="stepper" id="stepper"></div>
+  <div class="bar"><i id="barFill"></i></div>
+  <div class="count" id="count"></div>
+  <main id="step"></main>
+  <div class="nav"><button id="prev">← Previous</button><button class="next" id="next">Next →</button></div>
+</div>
+<div class="zoom" id="zoom"><img alt=""></div>
+<script src="vendor/chart.umd.min.js"></script>
+<script src="data.js"></script>
+<script>
+(() => {
+const D = window.G9, S = D.steps, C = D.charts;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const kpis = ks => '<div class="kpis">' + ks.map(([v,l,s]) => `<div class="kpi"><div class="kv">${esc(v)}</div><div class="kl">${esc(l)}</div>${s?`<div class="ks">${esc(s)}</div>`:""}</div>`).join("") + "</div>";
+const flow = ns => '<div class="flow detail">' + ns.map(([t,s],i) => `<div class="node"><b>${esc(t)}</b><small>${esc(s)}</small></div>${i<ns.length-1?'<span class="arrow">→</span>':""}`).join("") + "</div>";
+const figHtml = f => `<figure><img loading="lazy" src="${f.src}" alt="${esc(f.cap)}"><figcaption>${esc(f.cap)}<span>${esc(f.path)}</span></figcaption></figure>`;
+const tableHtml = t => `<div class="tablewrap"><div class="count">${esc(t.title)}</div><table><tr>${t.cols.map(c=>`<th>${esc(c)}</th>`).join("")}</tr>${t.rows.map(r=>`<tr>${r.map(v=>`<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</table></div>`;
+const badge = st => { const s = String(st).split(" (")[0].split(";")[0]; return `<span class="badge ${s.startsWith("met")?"ok":"warn"}">${esc(s)}</span>`; };
+
+let detailed = false, cur = 0, charts = [];
+try { detailed = localStorage.getItem("g9_detailed") === "1"; } catch (e) {}
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function setDetailed(v) {
+  detailed = v; document.body.classList.toggle("detailed", v);
+  document.getElementById("detailBtn").setAttribute("aria-pressed", v);
+  document.querySelectorAll("details.more").forEach(d => d.open = v);
+  try { localStorage.setItem("g9_detailed", v ? "1" : "0"); } catch (e) {}
+}
+document.getElementById("detailBtn").onclick = () => setDetailed(!detailed);
+document.getElementById("themeBtn").onclick = () => {
+  const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  r.dataset.theme = dark ? "light" : "dark"; render(cur);
+};
+document.getElementById("heroKpis").outerHTML = kpis(D.hero.kpis);
+const stepper = document.getElementById("stepper");
+S.forEach((s, i) => { const b = document.createElement("button"); b.textContent = `${String(i+1).padStart(2,"0")} · ${s.t}`; b.onclick = () => render(i); stepper.appendChild(b); });
+document.getElementById("prev").onclick = () => render(Math.max(0, cur - 1));
+document.getElementById("next").onclick = () => render(Math.min(S.length - 1, cur + 1));
+const zoom = document.getElementById("zoom");
+document.addEventListener("click", e => { if (e.target.matches("figure img")) { zoom.querySelector("img").src = e.target.src; zoom.style.display = "flex"; } else if (e.target.closest("#zoom")) zoom.style.display = "none"; });
+
+function linOpts(xTitle, yTitle) { const o = baseOpts(xTitle, yTitle); o.scales.x.type = "linear"; o.parsing = false; return o; }
+function baseOpts(xTitle, yTitle) {
+  const ink = css("--muted"), grid = css("--grid");
+  return { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "nearest", intersect: false },
+    plugins: { legend: { labels: { color: ink, boxWidth: 12 } }, tooltip: { enabled: true } },
+    scales: { x: { title: { display: !!xTitle, text: xTitle, color: ink }, ticks: { color: ink }, grid: { color: grid } },
+              y: { title: { display: !!yTitle, text: yTitle, color: ink }, ticks: { color: ink }, grid: { color: grid } } } };
+}
+function canvas(card) { const box = document.createElement("div"); box.className = "chartbox"; const c = document.createElement("canvas"); box.appendChild(c); card.appendChild(box); return c; }
+function controls(card, html) { const d = document.createElement("div"); d.className = "controls"; d.innerHTML = html; card.appendChild(d); return d; }
+const radios = (name, opts, val) => opts.map(o => `<label><input type="radio" name="${name}" value="${esc(o)}"${o===val?" checked":""}>${esc(o)}</label>`).join("");
+const checks = (name, opts) => opts.map(o => `<label><input type="checkbox" name="${name}" value="${esc(o)}" checked>${esc(o)}</label>`).join("");
+const val = (root, n) => root.querySelector(`input[name="${n}"]:checked`).value;
+const vals = (root, n) => [...root.querySelectorAll(`input[name="${n}"]:checked`)].map(i => i.value);
+
+const CHART = {
+  sweep(card) {
+    const ch = new Chart(canvas(card), { type: "bar", data: { labels: C.sweep.labels, datasets: [{ label: "average dev WER %", data: C.sweep.values, backgroundColor: C.series[0], borderRadius: 4 }] },
+      options: { ...baseOpts("", "dev WER %"), plugins: { legend: { display: false }, tooltip: { callbacks: { afterLabel: c => C.sweep.changes[c.dataIndex] } } } } });
+    charts.push(ch);
+  },
+  curves(card) {
+    const models = Object.keys(C.curves);
+    const ctl = controls(card, checks("run", models) + " " + radios("dev", ["noisy", "clean"], "noisy"));
+    const ch = new Chart(canvas(card), { type: "line", data: { datasets: [] }, options: linOpts("training step (thousands)", "dev WER %") });
+    const upd = () => { const d = val(ctl, "dev"); ch.data.datasets = vals(ctl, "run").map(m => ({ label: m, data: C.curves[m].step.map((x, i) => ({ x, y: C.curves[m][d][i] })), borderColor: C.colors[m], backgroundColor: C.colors[m], pointRadius: 0, borderWidth: 2 })); ch.update(); };
+    ctl.onchange = upd; upd(); charts.push(ch);
+  },
+  mm(card) {
+    const keys = { "ESC-50 0–5 dB": "esc", "all noisy": "noisy", "clean": "clean" };
+    const ctl = controls(card, radios("ts", Object.keys(keys), "ESC-50 0–5 dB"));
+    const ch = new Chart(canvas(card), { type: "bar", data: { labels: C.mm.labels, datasets: [{ label: "WER %", data: [], backgroundColor: C.series[0], borderRadius: 4 }] }, options: { ...baseOpts("", "WER %"), plugins: { legend: { display: false } } } });
+    const upd = () => { ch.data.datasets[0].data = C.mm[keys[val(ctl, "ts")]]; ch.update(); };
+    ctl.onchange = upd; upd(); charts.push(ch);
+  },
+  grid(card) {
+    const systems = [...new Set(C.grid.map(r => r.sys))];
+    const ctl = controls(card, radios("noise", ["white", "pink", "brown", "esc50"], "esc50") + " " + radios("dec", ["greedy", "4-gram LM"], "4-gram LM") + "<br>" + checks("sys", systems));
+    const ch = new Chart(canvas(card), { type: "line", data: { datasets: [] }, options: linOpts("SNR (dB): right = quieter noise", "test WER %") });
+    const upd = () => { const n = val(ctl, "noise"), d = val(ctl, "dec"), ss = vals(ctl, "sys");
+      ch.data.datasets = ss.map(s => ({ label: s, data: C.grid.filter(r => r.sys === s && r.noise === n && (r.dec === d || (s === "rover3_final" && d !== "greedy"))).sort((a, b) => a.snr - b.snr).map(r => ({ x: r.snr, y: r.wer })), borderColor: C.colors[s], backgroundColor: C.colors[s], borderWidth: 2, pointRadius: 3 })).filter(ds => ds.data.length);
+      ch.update(); };
+    ctl.onchange = upd; upd(); charts.push(ch);
+  },
+  review(card) {
+    const ch = new Chart(canvas(card), { type: "line", data: { labels: C.review.x, datasets: Object.entries(C.review.series).map(([k, v], i) => ({ label: k, data: v, borderColor: C.series[i], backgroundColor: C.series[i], pointRadius: 0, borderWidth: 2 })) },
+      options: { ...baseOpts("% of words reviewed", "% of errors caught") } });
+    ch.options.scales.x.ticks.maxTicksLimit = 11; ch.update(); charts.push(ch);
+  },
+  accent(card) {
+    const sets = ["LibriSpeech clean", "Svarah clean", "Svarah + ESC-50 5 dB"];
+    charts.push(new Chart(canvas(card), { type: "bar", data: { labels: C.accent.labels, datasets: sets.map((k, i) => ({ label: k, data: C.accent[k], backgroundColor: C.series[i], borderRadius: 3 })) }, options: baseOpts("", "WER %") }));
+  },
+};
+
+function render(i) {
+  cur = i; charts.forEach(c => c.destroy()); charts = [];
+  const s = S[i], m = document.getElementById("step");
+  [...stepper.children].forEach(b => b.removeAttribute("aria-current"));
+  stepper.children[i].setAttribute("aria-current", "step");
+  document.getElementById("barFill").style.width = `${100 * (i + 1) / S.length}%`;
+  document.getElementById("count").textContent = `Step ${i + 1} of ${S.length}`;
+  let h = `<div class="head"><div class="num">${String(i + 1).padStart(2, "0")}</div><div><div class="tag">${esc(s.ms)}</div><h2>${esc(s.title)}</h2><p class="q detail">${esc(s.q)}</p></div></div>`;
+  if (s.flow) h += flow(s.flow);
+  if (s.objectives) h += '<div class="objs">' + s.objectives.map(o => `<div class="obj"><b>${esc(o.objective)}</b>${esc(o.name)}${badge(o.status)}</div>`).join("") + "</div>";
+  if (s.split) h += `<div class="split"><div class="col train"><h4>Training</h4>${["White","Pink","MUSAN noise","MUSAN music","Simulated rooms"].map(c=>`<span class="chip">${c}</span>`).join("")}<p class="detail">Mixed on the fly at 0–20 dB SNR; 20 % of clips stay clean; plus speed and phone band.</p></div><div class="col val"><h4>Validation</h4><span class="chip">Held-out 10 % of MUSAN</span><p class="detail">Picks checkpoints and settings, never the final numbers.</p></div><div class="col test"><h4>Test only</h4>${["Brown","ESC-50 (50 sound classes)","Real rooms"].map(c=>`<span class="chip">${c}</span>`).join("")}<p class="detail">Never seen in training: a fair robustness test at 20, 10, 5 and 0 dB.</p></div></div><div class="card detail"><b>SNR</b> = how much louder the speech is than the noise: 20 dB is a quiet office, 0 dB means noise as loud as the voice.</div>`;
+  if (s.kpis) h += kpis(s.kpis);
+  h += '<div id="mainSlot"></div>';
+  if (s.main) h += '<div class="figs">' + s.main.map(figHtml).join("") + "</div>";
+  if (s.links) h += '<div class="links">' + s.links.map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${esc(t)} ↗</a>`).join("") + "</div>";
+  h += `<div class="take">${esc(s.take)}</div>`;
+  const nMore = (s.more || []).length + (s.more_tables || []).length + (s.more_objectives ? 1 : 0);
+  if (nMore) {
+    h += `<details class="more"${detailed ? " open" : ""}><summary>More figures and tables (${nMore})</summary>`;
+    if (s.more_objectives) h += '<div class="objgrid">' + s.objectives.map(o => `<div class="objcard"><b>${esc(o.objective)}</b> ${badge(o.status)}<div><b>${esc(o.name)}</b></div><div><i>Target</i> ${esc(o.target)}</div><div><i>Result</i> ${esc(o.result)}</div></div>`).join("") + "</div>";
+    (s.more_tables || []).forEach(t => h += tableHtml(t));
+    if (s.more) h += '<div class="figs">' + s.more.map(figHtml).join("") + "</div>";
+    h += "</details>";
+  }
+  m.innerHTML = h;
+  const slot = document.getElementById("mainSlot");
+  if (s.chart) { const card = document.createElement("div"); card.className = "card"; slot.appendChild(card); CHART[s.chart](card); }
+  if (s.ladder) {
+    const L = D.ladder, card = document.createElement("div"); card.className = "card"; slot.appendChild(card);
+    const ctl = controls(card, "<b>Listen: one sentence, any noise, any SNR</b><br>" + radios("lk", L.kinds.map(k => k[0]), "MUSAN music") + " " + radios("ls", L.snrs.map(String), "5"));
+    const p = document.createElement("div"); p.className = "players"; card.appendChild(p);
+    const upd = () => { const k = Object.fromEntries(L.kinds)[val(ctl, "lk")], sn = String(val(ctl, "ls")).padStart(2, "0");
+      p.innerHTML = `<div>Clean<audio controls preload="none" src="audio/00_clean.wav"></audio></div><div>Noise<audio controls preload="none" src="audio/noise_${k.split("_").slice(1).join("_")}.wav"></audio></div><div>Mix (what the model hears)<audio controls preload="none" src="audio/${k}_${sn}dB.wav"></audio></div>`; };
+    ctl.onchange = upd; upd();
+  }
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+setDetailed(detailed);
+render(0);
+})();
+</script>
+</body>
+</html>
