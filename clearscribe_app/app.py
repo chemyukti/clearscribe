@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from flask import Flask, abort, jsonify, render_template, request, send_file
+from flask import Flask, abort, jsonify, render_template, request, send_file, send_from_directory
 
 from clearscribe.audio import load_audio
 from clearscribe.glossary import GlossaryError, parse_glossary
@@ -108,7 +108,17 @@ def create_app(asr_loader=None, translator=None, corrector=None) -> Flask:
     # ---------- pages ----------
     @app.get("/")
     def index():
-        return render_template("index.html", max_terms=config.MAX_GLOSSARY_TERMS)
+        return render_template("index.html", max_terms=config.MAX_GLOSSARY_TERMS,
+                               audio_demo=noise_mod.audio_demo_dir() is not None)
+
+    @app.get("/audio-demo/")
+    @app.get("/audio-demo/<path:path>")
+    def audio_demo(path="index.html"):
+        """The Group 9 noise audio demo, from static/audio_demo or the assets dataset."""
+        folder = noise_mod.audio_demo_dir()
+        if folder is None:
+            abort(404)
+        return send_from_directory(folder, path)
 
     @app.get("/api/config")
     def api_config():

@@ -13,7 +13,7 @@
       <h1>ClearScribe<span class="full-only"> · noise-robust transcription · interview glossary · optional LLM</span></h1>
       <nav class="head-links">
         <a class="hdr-link" href="/static/journey/index.html" target="_blank" rel="noopener">Project journey ↗</a>
-        <a class="hdr-link" href="/static/audio_demo/index.html" target="_blank" rel="noopener">Audio demo ↗</a>
+        {% if audio_demo %}<a class="hdr-link" href="/audio-demo/" target="_blank" rel="noopener">Audio demo ↗</a>{% endif %}
         <label class="switch" title="Clean view hides the advanced settings and explanations">
           <input type="checkbox" id="clean-view"> Clean view</label>
       </nav>

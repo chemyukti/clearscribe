@@ -20,7 +20,8 @@ RUN pip install --no-cache-dir --user -r requirements.txt
 # needs no network (except for the optional LLM correction).
 COPY --chown=user clearscribe clearscribe
 COPY --chown=user clearscribe_app/__init__.py clearscribe_app/config.py clearscribe_app/download_models.py \
-     clearscribe_app/risk.py clearscribe_app/
+     clearscribe_app/risk.py clearscribe_app/noise.py clearscribe_app/
+COPY --chown=user clearscribe_app/g9noise clearscribe_app/g9noise
 RUN python -m clearscribe_app.download_models
 ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 

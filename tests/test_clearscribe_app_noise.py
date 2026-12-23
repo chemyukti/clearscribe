@@ -132,3 +132,15 @@ def test_live_with_noise(client):
     # without noise there is nothing to show
     sid = client.post("/api/live", data={}).get_json()["live"]["id"]
     assert "heard" not in client.post(f"/api/live/{sid}/audio?final=1", data=tone).get_json()
+
+
+def test_audio_demo_is_served_from_the_assets_folder(tmp_path, monkeypatch, client):
+    (tmp_path / "audio_demo").mkdir()
+    (tmp_path / "audio_demo" / "index.html").write_text("<h1>demo</h1>")
+    monkeypatch.setattr(nz, "LOCAL_DEMO", tmp_path / "missing")
+    monkeypatch.setattr(nz, "assets_dir", lambda download=False: tmp_path)
+    assert b"/audio-demo/" in client.get("/").data
+    assert client.get("/audio-demo/").data == b"<h1>demo</h1>"
+    assert client.get("/audio-demo/nothing.js").status_code == 404
+    monkeypatch.setattr(nz, "assets_dir", lambda download=False: None)
+    assert b"/audio-demo/" not in client.get("/").data and client.get("/audio-demo/").status_code == 404
